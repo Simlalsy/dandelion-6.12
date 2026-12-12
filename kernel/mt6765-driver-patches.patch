@@ -1,0 +1,1914 @@
+diff --git a/arch/arm64/boot/dts/mediatek/Makefile b/arch/arm64/boot/dts/mediatek/Makefile
+index 8fd7b2bb7..23f5c08d3 100644
+--- a/arch/arm64/boot/dts/mediatek/Makefile
++++ b/arch/arm64/boot/dts/mediatek/Makefile
+@@ -90,3 +90,5 @@ dtb-$(CONFIG_ARCH_MEDIATEK) += mt8516-pumpkin.dtb
+ # Device tree overlays support
+ DTC_FLAGS_mt7986a-bananapi-bpi-r3 := -@
+ DTC_FLAGS_mt7986a-bananapi-bpi-r3-mini := -@
++dtb-$(CONFIG_ARCH_MEDIATEK) += mt6765-nokia-roo.dtb
++dtb-$(CONFIG_ARCH_MEDIATEK) += dandelion.dtb
+diff --git a/arch/arm64/boot/dts/mediatek/mt6357.dtsi b/arch/arm64/boot/dts/mediatek/mt6357.dtsi
+index dca4e5c3d..bb680455b 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6357.dtsi
++++ b/arch/arm64/boot/dts/mediatek/mt6357.dtsi
+@@ -1,277 +1,277 @@
+-// SPDX-License-Identifier: (GPL-2.0 OR MIT)
+-/*
+- * Copyright (c) 2020 MediaTek Inc.
+- * Copyright (c) 2023 BayLibre Inc.
+- */
+-
+-#include <dt-bindings/input/input.h>
+-
+-&pwrap {
+-	mt6357_pmic: pmic {
+-		compatible = "mediatek,mt6357";
+-
+-		pmic_adc: adc {
+-			compatible = "mediatek,mt6357-auxadc";
+-			#io-channel-cells = <1>;
+-		};
+-
+-		regulators {
+-			mt6357_vproc_reg: buck-vproc {
+-				regulator-name = "vproc";
+-				regulator-min-microvolt = <518750>;
+-				regulator-max-microvolt = <1312500>;
+-				regulator-ramp-delay = <6250>;
+-				regulator-enable-ramp-delay = <220>;
+-				regulator-always-on;
+-			};
+-
+-			mt6357_vcore_reg: buck-vcore {
+-				regulator-name = "vcore";
+-				regulator-min-microvolt = <518750>;
+-				regulator-max-microvolt = <1312500>;
+-				regulator-ramp-delay = <6250>;
+-				regulator-enable-ramp-delay = <220>;
+-				regulator-always-on;
+-			};
+-
+-			mt6357_vmodem_reg: buck-vmodem {
+-				regulator-name = "vmodem";
+-				regulator-min-microvolt = <500000>;
+-				regulator-max-microvolt = <1193750>;
+-				regulator-ramp-delay = <6250>;
+-				regulator-enable-ramp-delay = <220>;
+-			};
+-
+-			mt6357_vs1_reg: buck-vs1 {
+-				regulator-name = "vs1";
+-				regulator-min-microvolt = <1200000>;
+-				regulator-max-microvolt = <2200000>;
+-				regulator-ramp-delay = <12500>;
+-				regulator-enable-ramp-delay = <220>;
+-				regulator-always-on;
+-			};
+-
+-			mt6357_vpa_reg: buck-vpa {
+-				regulator-name = "vpa";
+-				regulator-min-microvolt = <500000>;
+-				regulator-max-microvolt = <3650000>;
+-				regulator-ramp-delay = <50000>;
+-				regulator-enable-ramp-delay = <220>;
+-			};
+-
+-			mt6357_vfe28_reg: ldo-vfe28 {
+-				regulator-name = "vfe28";
+-				regulator-min-microvolt = <2800000>;
+-				regulator-max-microvolt = <2800000>;
+-				regulator-enable-ramp-delay = <264>;
+-			};
+-
+-			mt6357_vxo22_reg: ldo-vxo22 {
+-				regulator-name = "vxo22";
+-				regulator-min-microvolt = <2200000>;
+-				regulator-max-microvolt = <2400000>;
+-				regulator-enable-ramp-delay = <110>;
+-			};
+-
+-			mt6357_vrf18_reg: ldo-vrf18 {
+-				regulator-name = "vrf18";
+-				regulator-min-microvolt = <1800000>;
+-				regulator-max-microvolt = <1800000>;
+-				regulator-enable-ramp-delay = <110>;
+-			};
+-
+-			mt6357_vrf12_reg: ldo-vrf12 {
+-				regulator-name = "vrf12";
+-				regulator-min-microvolt = <1200000>;
+-				regulator-max-microvolt = <1200000>;
+-				regulator-enable-ramp-delay = <110>;
+-			};
+-
+-			mt6357_vefuse_reg: ldo-vefuse {
+-				regulator-name = "vefuse";
+-				regulator-min-microvolt = <1200000>;
+-				regulator-max-microvolt = <3300000>;
+-				regulator-enable-ramp-delay = <264>;
+-			};
+-
+-			mt6357_vcn33_bt_reg: ldo-vcn33-bt {
+-				regulator-name = "vcn33-bt";
+-				regulator-min-microvolt = <3300000>;
+-				regulator-max-microvolt = <3500000>;
+-				regulator-enable-ramp-delay = <264>;
+-			};
+-
+-			mt6357_vcn33_wifi_reg: ldo-vcn33-wifi {
+-				regulator-name = "vcn33-wifi";
+-				regulator-min-microvolt = <3300000>;
+-				regulator-max-microvolt = <3500000>;
+-				regulator-enable-ramp-delay = <264>;
+-			};
+-
+-			mt6357_vcn28_reg: ldo-vcn28 {
+-				regulator-name = "vcn28";
+-				regulator-min-microvolt = <2800000>;
+-				regulator-max-microvolt = <2800000>;
+-				regulator-enable-ramp-delay = <264>;
+-			};
+-
+-			mt6357_vcn18_reg: ldo-vcn18 {
+-				regulator-name = "vcn18";
+-				regulator-min-microvolt = <1800000>;
+-				regulator-max-microvolt = <1800000>;
+-				regulator-enable-ramp-delay = <264>;
+-			};
+-
+-			mt6357_vcama_reg: ldo-vcama {
+-				regulator-name = "vcama";
+-				regulator-min-microvolt = <2500000>;
+-				regulator-max-microvolt = <2800000>;
+-				regulator-enable-ramp-delay = <264>;
+-			};
+-
+-			mt6357_vcamd_reg: ldo-vcamd {
+-				regulator-name = "vcamd";
+-				regulator-min-microvolt = <1000000>;
+-				regulator-max-microvolt = <1800000>;
+-				regulator-enable-ramp-delay = <264>;
+-			};
+-
+-			mt6357_vcamio_reg: ldo-vcamio18 {
+-				regulator-name = "vcamio";
+-				regulator-min-microvolt = <1800000>;
+-				regulator-max-microvolt = <1800000>;
+-				regulator-enable-ramp-delay = <264>;
+-			};
+-
+-			mt6357_vldo28_reg: ldo-vldo28 {
+-				regulator-name = "vldo28";
+-				regulator-min-microvolt = <2800000>;
+-				regulator-max-microvolt = <3000000>;
+-				regulator-enable-ramp-delay = <264>;
+-			};
+-
+-			mt6357_vsram_others_reg: ldo-vsram-others {
+-				regulator-name = "vsram-others";
+-				regulator-min-microvolt = <518750>;
+-				regulator-max-microvolt = <1312500>;
+-				regulator-ramp-delay = <6250>;
+-				regulator-enable-ramp-delay = <110>;
+-				regulator-always-on;
+-			};
+-
+-			mt6357_vsram_proc_reg: ldo-vsram-proc {
+-				regulator-name = "vsram-proc";
+-				regulator-min-microvolt = <518750>;
+-				regulator-max-microvolt = <1312500>;
+-				regulator-ramp-delay = <6250>;
+-				regulator-enable-ramp-delay = <110>;
+-				regulator-always-on;
+-			};
+-
+-			mt6357_vaux18_reg: ldo-vaux18 {
+-				regulator-name = "vaux18";
+-				regulator-min-microvolt = <1800000>;
+-				regulator-max-microvolt = <1800000>;
+-				regulator-enable-ramp-delay = <264>;
+-			};
+-
+-			mt6357_vaud28_reg: ldo-vaud28 {
+-				regulator-name = "vaud28";
+-				regulator-min-microvolt = <2800000>;
+-				regulator-max-microvolt = <2800000>;
+-				regulator-enable-ramp-delay = <264>;
+-			};
+-
+-			mt6357_vio28_reg: ldo-vio28 {
+-				regulator-name = "vio28";
+-				regulator-min-microvolt = <2800000>;
+-				regulator-max-microvolt = <2800000>;
+-				regulator-enable-ramp-delay = <264>;
+-			};
+-
+-			mt6357_vio18_reg: ldo-vio18 {
+-				regulator-name = "vio18";
+-				regulator-min-microvolt = <1800000>;
+-				regulator-max-microvolt = <1800000>;
+-				regulator-enable-ramp-delay = <264>;
+-				regulator-always-on;
+-			};
+-
+-			mt6357_vdram_reg: ldo-vdram {
+-				regulator-name = "vdram";
+-				regulator-min-microvolt = <1100000>;
+-				regulator-max-microvolt = <1200000>;
+-				regulator-enable-ramp-delay = <3300>;
+-			};
+-
+-			mt6357_vmc_reg: ldo-vmc {
+-				regulator-name = "vmc";
+-				regulator-min-microvolt = <1800000>;
+-				regulator-max-microvolt = <3300000>;
+-				regulator-enable-ramp-delay = <44>;
+-			};
+-
+-			mt6357_vmch_reg: ldo-vmch {
+-				regulator-name = "vmch";
+-				regulator-min-microvolt = <2900000>;
+-				regulator-max-microvolt = <3300000>;
+-				regulator-enable-ramp-delay = <44>;
+-			};
+-
+-			mt6357_vemc_reg: ldo-vemc {
+-				regulator-name = "vemc";
+-				regulator-min-microvolt = <2900000>;
+-				regulator-max-microvolt = <3300000>;
+-				regulator-enable-ramp-delay = <44>;
+-				regulator-always-on;
+-			};
+-
+-			mt6357_vsim1_reg: ldo-vsim1 {
+-				regulator-name = "vsim1";
+-				regulator-min-microvolt = <1700000>;
+-				regulator-max-microvolt = <3100000>;
+-				regulator-enable-ramp-delay = <264>;
+-			};
+-
+-			mt6357_vsim2_reg: ldo-vsim2 {
+-				regulator-name = "vsim2";
+-				regulator-min-microvolt = <1700000>;
+-				regulator-max-microvolt = <3100000>;
+-				regulator-enable-ramp-delay = <264>;
+-			};
+-
+-			mt6357_vibr_reg: ldo-vibr {
+-				regulator-name = "vibr";
+-				regulator-min-microvolt = <1200000>;
+-				regulator-max-microvolt = <3300000>;
+-				regulator-enable-ramp-delay = <44>;
+-			};
+-
+-			mt6357_vusb33_reg: ldo-vusb33 {
+-				regulator-name = "vusb33";
+-				regulator-min-microvolt = <3000000>;
+-				regulator-max-microvolt = <3100000>;
+-				regulator-enable-ramp-delay = <264>;
+-			};
+-		};
+-
+-		rtc {
+-			compatible = "mediatek,mt6357-rtc";
+-		};
+-
+-		keys {
+-			compatible = "mediatek,mt6357-keys";
+-
+-			key-power {
+-				linux,keycodes = <KEY_POWER>;
+-				wakeup-source;
+-			};
+-
+-			key-home {
+-				linux,keycodes = <KEY_HOME>;
+-				wakeup-source;
+-			};
+-
+-		};
+-	};
+-};
++// SPDX-License-Identifier: (GPL-2.0 OR MIT)
++/*
++ * Copyright (c) 2020 MediaTek Inc.
++ * Copyright (c) 2023 BayLibre Inc.
++ */
++
++#include <dt-bindings/input/input.h>
++
++&pwrap {
++	mt6357_pmic: pmic {
++		compatible = "mediatek,mt6357";
++
++		pmic_adc: adc {
++			compatible = "mediatek,mt6357-auxadc";
++			#io-channel-cells = <1>;
++		};
++
++		regulators {
++			mt6357_vproc_reg: buck-vproc {
++				regulator-name = "vproc";
++				regulator-min-microvolt = <518750>;
++				regulator-max-microvolt = <1312500>;
++				regulator-ramp-delay = <6250>;
++				regulator-enable-ramp-delay = <220>;
++				regulator-always-on;
++			};
++
++			mt6357_vcore_reg: buck-vcore {
++				regulator-name = "vcore";
++				regulator-min-microvolt = <518750>;
++				regulator-max-microvolt = <1312500>;
++				regulator-ramp-delay = <6250>;
++				regulator-enable-ramp-delay = <220>;
++				regulator-always-on;
++			};
++
++			mt6357_vmodem_reg: buck-vmodem {
++				regulator-name = "vmodem";
++				regulator-min-microvolt = <500000>;
++				regulator-max-microvolt = <1193750>;
++				regulator-ramp-delay = <6250>;
++				regulator-enable-ramp-delay = <220>;
++			};
++
++			mt6357_vs1_reg: buck-vs1 {
++				regulator-name = "vs1";
++				regulator-min-microvolt = <1200000>;
++				regulator-max-microvolt = <2200000>;
++				regulator-ramp-delay = <12500>;
++				regulator-enable-ramp-delay = <220>;
++				regulator-always-on;
++			};
++
++			mt6357_vpa_reg: buck-vpa {
++				regulator-name = "vpa";
++				regulator-min-microvolt = <500000>;
++				regulator-max-microvolt = <3650000>;
++				regulator-ramp-delay = <50000>;
++				regulator-enable-ramp-delay = <220>;
++			};
++
++			mt6357_vfe28_reg: ldo-vfe28 {
++				regulator-name = "vfe28";
++				regulator-min-microvolt = <2800000>;
++				regulator-max-microvolt = <2800000>;
++				regulator-enable-ramp-delay = <264>;
++			};
++
++			mt6357_vxo22_reg: ldo-vxo22 {
++				regulator-name = "vxo22";
++				regulator-min-microvolt = <2200000>;
++				regulator-max-microvolt = <2400000>;
++				regulator-enable-ramp-delay = <110>;
++			};
++
++			mt6357_vrf18_reg: ldo-vrf18 {
++				regulator-name = "vrf18";
++				regulator-min-microvolt = <1800000>;
++				regulator-max-microvolt = <1800000>;
++				regulator-enable-ramp-delay = <110>;
++			};
++
++			mt6357_vrf12_reg: ldo-vrf12 {
++				regulator-name = "vrf12";
++				regulator-min-microvolt = <1200000>;
++				regulator-max-microvolt = <1200000>;
++				regulator-enable-ramp-delay = <110>;
++			};
++
++			mt6357_vefuse_reg: ldo-vefuse {
++				regulator-name = "vefuse";
++				regulator-min-microvolt = <1200000>;
++				regulator-max-microvolt = <3300000>;
++				regulator-enable-ramp-delay = <264>;
++			};
++
++			mt6357_vcn33_bt_reg: ldo-vcn33-bt {
++				regulator-name = "vcn33-bt";
++				regulator-min-microvolt = <3300000>;
++				regulator-max-microvolt = <3500000>;
++				regulator-enable-ramp-delay = <264>;
++			};
++
++			mt6357_vcn33_wifi_reg: ldo-vcn33-wifi {
++				regulator-name = "vcn33-wifi";
++				regulator-min-microvolt = <3300000>;
++				regulator-max-microvolt = <3500000>;
++				regulator-enable-ramp-delay = <264>;
++			};
++
++			mt6357_vcn28_reg: ldo-vcn28 {
++				regulator-name = "vcn28";
++				regulator-min-microvolt = <2800000>;
++				regulator-max-microvolt = <2800000>;
++				regulator-enable-ramp-delay = <264>;
++			};
++
++			mt6357_vcn18_reg: ldo-vcn18 {
++				regulator-name = "vcn18";
++				regulator-min-microvolt = <1800000>;
++				regulator-max-microvolt = <1800000>;
++				regulator-enable-ramp-delay = <264>;
++			};
++
++			mt6357_vcama_reg: ldo-vcama {
++				regulator-name = "vcama";
++				regulator-min-microvolt = <2500000>;
++				regulator-max-microvolt = <2800000>;
++				regulator-enable-ramp-delay = <264>;
++			};
++
++			mt6357_vcamd_reg: ldo-vcamd {
++				regulator-name = "vcamd";
++				regulator-min-microvolt = <1000000>;
++				regulator-max-microvolt = <1800000>;
++				regulator-enable-ramp-delay = <264>;
++			};
++
++			mt6357_vcamio_reg: ldo-vcamio18 {
++				regulator-name = "vcamio";
++				regulator-min-microvolt = <1800000>;
++				regulator-max-microvolt = <1800000>;
++				regulator-enable-ramp-delay = <264>;
++			};
++
++			mt6357_vldo28_reg: ldo-vldo28 {
++				regulator-name = "vldo28";
++				regulator-min-microvolt = <2800000>;
++				regulator-max-microvolt = <3000000>;
++				regulator-enable-ramp-delay = <264>;
++			};
++
++			mt6357_vsram_others_reg: ldo-vsram-others {
++				regulator-name = "vsram-others";
++				regulator-min-microvolt = <518750>;
++				regulator-max-microvolt = <1312500>;
++				regulator-ramp-delay = <6250>;
++				regulator-enable-ramp-delay = <110>;
++				regulator-always-on;
++			};
++
++			mt6357_vsram_proc_reg: ldo-vsram-proc {
++				regulator-name = "vsram-proc";
++				regulator-min-microvolt = <518750>;
++				regulator-max-microvolt = <1312500>;
++				regulator-ramp-delay = <6250>;
++				regulator-enable-ramp-delay = <110>;
++				regulator-always-on;
++			};
++
++			mt6357_vaux18_reg: ldo-vaux18 {
++				regulator-name = "vaux18";
++				regulator-min-microvolt = <1800000>;
++				regulator-max-microvolt = <1800000>;
++				regulator-enable-ramp-delay = <264>;
++			};
++
++			mt6357_vaud28_reg: ldo-vaud28 {
++				regulator-name = "vaud28";
++				regulator-min-microvolt = <2800000>;
++				regulator-max-microvolt = <2800000>;
++				regulator-enable-ramp-delay = <264>;
++			};
++
++			mt6357_vio28_reg: ldo-vio28 {
++				regulator-name = "vio28";
++				regulator-min-microvolt = <2800000>;
++				regulator-max-microvolt = <2800000>;
++				regulator-enable-ramp-delay = <264>;
++			};
++
++			mt6357_vio18_reg: ldo-vio18 {
++				regulator-name = "vio18";
++				regulator-min-microvolt = <1800000>;
++				regulator-max-microvolt = <1800000>;
++				regulator-enable-ramp-delay = <264>;
++				regulator-always-on;
++			};
++
++			mt6357_vdram_reg: ldo-vdram {
++				regulator-name = "vdram";
++				regulator-min-microvolt = <1100000>;
++				regulator-max-microvolt = <1200000>;
++				regulator-enable-ramp-delay = <3300>;
++			};
++
++			mt6357_vmc_reg: ldo-vmc {
++				regulator-name = "vmc";
++				regulator-min-microvolt = <1800000>;
++				regulator-max-microvolt = <3300000>;
++				regulator-enable-ramp-delay = <44>;
++			};
++
++			mt6357_vmch_reg: ldo-vmch {
++				regulator-name = "vmch";
++				regulator-min-microvolt = <2900000>;
++				regulator-max-microvolt = <3300000>;
++				regulator-enable-ramp-delay = <44>;
++			};
++
++			mt6357_vemc_reg: ldo-vemc {
++				regulator-name = "vemc";
++				regulator-min-microvolt = <2900000>;
++				regulator-max-microvolt = <3300000>;
++				regulator-enable-ramp-delay = <44>;
++				regulator-always-on;
++			};
++
++			mt6357_vsim1_reg: ldo-vsim1 {
++				regulator-name = "vsim1";
++				regulator-min-microvolt = <1700000>;
++				regulator-max-microvolt = <3100000>;
++				regulator-enable-ramp-delay = <264>;
++			};
++
++			mt6357_vsim2_reg: ldo-vsim2 {
++				regulator-name = "vsim2";
++				regulator-min-microvolt = <1700000>;
++				regulator-max-microvolt = <3100000>;
++				regulator-enable-ramp-delay = <264>;
++			};
++
++			mt6357_vibr_reg: ldo-vibr {
++				regulator-name = "vibr";
++				regulator-min-microvolt = <1200000>;
++				regulator-max-microvolt = <3300000>;
++				regulator-enable-ramp-delay = <44>;
++			};
++
++			mt6357_vusb33_reg: ldo-vusb33 {
++				regulator-name = "vusb33";
++				regulator-min-microvolt = <3000000>;
++				regulator-max-microvolt = <3100000>;
++				regulator-enable-ramp-delay = <264>;
++			};
++		};
++
++		rtc {
++			compatible = "mediatek,mt6357-rtc";
++		};
++
++		keys {
++			compatible = "mediatek,mt6357-keys";
++
++			key-power {
++				linux,keycodes = <KEY_POWER>;
++				wakeup-source;
++			};
++
++			key-home {
++				linux,keycodes = <KEY_HOME>;
++				wakeup-source;
++			};
++
++		};
++	};
++};
+diff --git a/drivers/iommu/mtk_iommu.c b/drivers/iommu/mtk_iommu.c
+index 8cf3d2005..39ecf3db7 100644
+--- a/drivers/iommu/mtk_iommu.c
++++ b/drivers/iommu/mtk_iommu.c
+@@ -48,6 +48,9 @@
+ #define F_INVLD_EN0				BIT(0)
+ #define F_INVLD_EN1				BIT(1)
+ 
++#define REG_MMU_DUMMY_MT6765			0x044
++#define F_MMU_IDLE_ENABLE_MT6765			BIT(0)
++
+ #define REG_MMU_MISC_CTRL			0x048
+ #define F_MMU_IN_ORDER_WR_EN_MASK		(BIT(1) | BIT(17))
+ #define F_MMU_STANDARD_AXI_MODE_MASK		(BIT(3) | BIT(19))
+@@ -57,6 +60,11 @@
+ 
+ #define REG_MMU_WR_LEN_CTRL			0x054
+ #define F_MMU_WR_THROT_DIS_MASK			(BIT(5) | BIT(21))
++#define F_MMU_WR_THROT_DIS_MASK_MT6765		GENMASK(11, 10)
++
++#define REG_MMU_COHERENCE_EN_MT6765		0x080
++#define REG_MMU_IN_ORDER_WR_EN_MT6765		0x084
++#define REG_MMU_TABLE_WALK_DIS_MT6765		0x088
+ 
+ #define REG_MMU_CTRL_REG			0x110
+ #define F_MMU_TF_PROT_TO_PROGRAM_ADDR		(2 << 4)
+@@ -89,6 +97,10 @@
+ 
+ #define REG_MMU_CPE_DONE			0x12C
+ 
++#define REG_MMU_L2_FAULT_ST_MT6765		0x130
++#define F_L2_TABLE_WALK_FAULT_MT6765		BIT(1)
++#define REG_MMU_TBWALK_FAULT_VA_MT6765		0x138
++
+ #define REG_MMU_FAULT_ST1			0x134
+ #define F_REG_MMU0_FAULT_MASK			GENMASK(6, 0)
+ #define F_REG_MMU1_FAULT_MASK			GENMASK(13, 7)
+@@ -164,6 +176,7 @@
+ 
+ enum mtk_iommu_plat {
+ 	M4U_MT2712,
++	M4U_MT6765,
+ 	M4U_MT6779,
+ 	M4U_MT6795,
+ 	M4U_MT8167,
+@@ -452,6 +465,86 @@ static void mtk_iommu_tlb_flush_range_sync(unsigned long iova, size_t size,
+ 	}
+ }
+ 
++/*
++ * MT6765 reports faults differently from the older M4Us: both MMU slaves carry
++ * a 7-bit status field in REG_MMU_FAULT_ST1, FIFO/other non-translation faults
++ * have no VA/PA registers, and there is an L2 table-walk fault status on top.
++ * The generic ISR only looks at slave 0/1 as a pair, so give MT6765 its own.
++ */
++static irqreturn_t mt6765_iommu_isr(struct mtk_iommu_bank_data *bank)
++{
++	struct mtk_iommu_data *data = bank->parent_data;
++	struct mtk_iommu_domain *dom = bank->m4u_dom;
++	void __iomem *base = bank->base;
++	u32 va[2] = {}, pa[2] = {}, id[2] = {};
++	u32 main, l2, walk = 0, regval, state;
++	unsigned int i, larb, port;
++	bool layer, write;
++
++	l2 = readl_relaxed(base + REG_MMU_L2_FAULT_ST_MT6765);
++	main = readl_relaxed(base + REG_MMU_FAULT_ST1);
++	if (!main && !l2)
++		return IRQ_NONE;
++
++	if (l2 & F_L2_TABLE_WALK_FAULT_MT6765)
++		walk = readl_relaxed(base + REG_MMU_TBWALK_FAULT_VA_MT6765);
++
++	/* Capture both slaves before the global clear or a client callback. */
++	for (i = 0; i < ARRAY_SIZE(va); i++) {
++		if (!(main & BIT(i * 7)))
++			continue;
++		va[i] = readl_relaxed(base + REG_MMU0_FAULT_VA + i * 8);
++		pa[i] = readl_relaxed(base + REG_MMU0_INVLD_PA + i * 8);
++		id[i] = readl_relaxed(base + REG_MMU0_INT_ID + i * 4);
++	}
++
++	/* A fault arriving during reporting must remain pending for the next IRQ. */
++	regval = readl_relaxed(base + REG_MMU_INT_CONTROL0);
++	writel_relaxed(regval | F_INT_CLR_BIT, base + REG_MMU_INT_CONTROL0);
++	/* Complete the posted clear before callbacks can trigger more DMA. */
++	readl(base + REG_MMU_INT_CONTROL0);
++
++	if (l2 & F_L2_TABLE_WALK_FAULT_MT6765)
++		dev_err_ratelimited(bank->parent_dev,
++				    "L2 fault status=0x%x table-walk VA register=0x%x\n",
++				    l2, walk);
++	else if (l2)
++		dev_err_ratelimited(bank->parent_dev, "L2 fault status=0x%x\n", l2);
++
++	for (i = 0; i < ARRAY_SIZE(va); i++) {
++		state = (main >> (i * 7)) & F_REG_MMU0_FAULT_MASK;
++		/* FIFO and other main faults do not identify a translation request. */
++		regval = state & ~BIT(0);
++		if (regval)
++			dev_err_ratelimited(bank->parent_dev,
++					    "MMU%u non-translation fault status=0x%x\n",
++					    i, regval);
++		if (!(state & BIT(0)))
++			continue;
++
++		layer = va[i] & F_MMU_FAULT_VA_LAYER_BIT;
++		write = va[i] & F_MMU_FAULT_VA_WRITE_BIT;
++		va[i] &= F_MMU_INVAL_VA_31_12_MASK;
++		larb = F_MMU_INT_ID_LARB_ID(id[i]);
++		port = F_MMU_INT_ID_PORT_ID(id[i]);
++
++		if (!dom || report_iommu_fault(&dom->domain, bank->parent_dev, va[i],
++					       write ? IOMMU_FAULT_WRITE : IOMMU_FAULT_READ))
++			dev_err_ratelimited(bank->parent_dev,
++					    "fault type=0x%x iova=0x%llx pa=0x%llx master=0x%x(larb=%d port=%d) layer=%d %s\n",
++					    main, (u64)va[i], (u64)pa[i], id[i], larb, port,
++					    layer, write ? "write" : "read");
++	}
++
++	state = main & ~(F_REG_MMU0_FAULT_MASK | F_REG_MMU1_FAULT_MASK);
++	if (state)
++		dev_err_ratelimited(bank->parent_dev, "Unexpected main fault status=0x%x\n",
++				    state);
++
++	mtk_iommu_tlb_flush_all(data);
++	return IRQ_HANDLED;
++}
++
+ static irqreturn_t mtk_iommu_isr(int irq, void *dev_id)
+ {
+ 	struct mtk_iommu_bank_data *bank = dev_id;
+@@ -464,6 +557,9 @@ static irqreturn_t mtk_iommu_isr(int irq, void *dev_id)
+ 	u64 fault_iova, fault_pa;
+ 	bool layer, write;
+ 
++	if (plat_data->m4u_plat == M4U_MT6765)
++		return mt6765_iommu_isr(bank);
++
+ 	/* Read error info from registers */
+ 	int_state = readl_relaxed(base + REG_MMU_FAULT_ST1);
+ 	if (int_state & F_REG_MMU0_FAULT_MASK) {
+@@ -665,6 +761,8 @@ static int mtk_iommu_domain_finalise(struct mtk_iommu_domain *dom,
+ 
+ 	if (MTK_IOMMU_HAS_FLAG(data->plat_data, HAS_4GB_MODE))
+ 		dom->cfg.oas = data->enable_4GB ? 33 : 32;
++	else if (data->plat_data->m4u_plat == M4U_MT6765)
++		dom->cfg.oas = 34;
+ 	else
+ 		dom->cfg.oas = 35;
+ 
+@@ -746,6 +844,11 @@ static int mtk_iommu_attach_device(struct iommu_domain *domain,
+ 			goto err_unlock;
+ 		}
+ 
++		/* Establish the root before enabling the native table walker. */
++		if (data->plat_data->m4u_plat == M4U_MT6765)
++			writel(dom->cfg.arm_v7s_cfg.ttbr,
++			       bank->base + REG_MMU_PT_BASE_ADDR);
++
+ 		ret = mtk_iommu_hw_init(data, bankid);
+ 		if (ret) {
+ 			pm_runtime_put(m4udev);
+@@ -753,6 +856,8 @@ static int mtk_iommu_attach_device(struct iommu_domain *domain,
+ 		}
+ 		bank->m4u_dom = dom;
+ 		writel(dom->cfg.arm_v7s_cfg.ttbr, bank->base + REG_MMU_PT_BASE_ADDR);
++		if (data->plat_data->m4u_plat == M4U_MT6765)
++			mtk_iommu_tlb_flush_all(data);
+ 
+ 		pm_runtime_put(m4udev);
+ 	}
+@@ -801,6 +906,19 @@ static int mtk_iommu_map(struct iommu_domain *domain, unsigned long iova,
+ {
+ 	struct mtk_iommu_domain *dom = to_mtk_domain(domain);
+ 
++	if (dom->bank->parent_data->plat_data->m4u_plat == M4U_MT6765) {
++		u64 iova_limit = domain->geometry.aperture_end + 1;
++		u64 pa_limit = BIT_ULL(dom->cfg.oas);
++
++		if (!pgsize || !pgcount)
++			return -EINVAL;
++		/* Validate the whole batch without overflowing its byte count. */
++		if (iova < domain->geometry.aperture_start || iova >= iova_limit ||
++		    paddr >= pa_limit || pgcount > (iova_limit - iova) / pgsize ||
++		    pgcount > (pa_limit - paddr) / pgsize)
++			return -ERANGE;
++	}
++
+ 	/* The "4GB mode" M4U physically can not use the lower remap of Dram. */
+ 	if (dom->bank->parent_data->enable_4GB)
+ 		paddr |= BIT_ULL(32);
+@@ -1034,6 +1152,25 @@ static const struct iommu_ops mtk_iommu_ops = {
+ 	}
+ };
+ 
++/*
++ * MT6765 needs its coherence / in-order-write / table-walk knobs set up after
++ * the generic init and after every resume. TABLE_WALK_DIS must come last: it
++ * re-enables the native table walker, so the page-table root has to be in
++ * REG_MMU_PT_BASE_ADDR by then.
++ */
++static void mt6765_iommu_config(void __iomem *base)
++{
++	u32 regval;
++
++	writel_relaxed(3, base + REG_MMU_COHERENCE_EN_MT6765);
++	writel_relaxed(0, base + REG_MMU_IN_ORDER_WR_EN_MT6765);
++	regval = readl_relaxed(base + REG_MMU_DUMMY_MT6765);
++	writel_relaxed(regval & ~F_MMU_IDLE_ENABLE_MT6765,
++		       base + REG_MMU_DUMMY_MT6765);
++	/* The page-table root must already be installed. */
++	writel_relaxed(0, base + REG_MMU_TABLE_WALK_DIS_MT6765);
++}
++
+ static int mtk_iommu_hw_init(const struct mtk_iommu_data *data, unsigned int bankid)
+ {
+ 	const struct mtk_iommu_bank_data *bankx = &data->bank[bankid];
+@@ -1070,7 +1207,10 @@ static int mtk_iommu_hw_init(const struct mtk_iommu_data *data, unsigned int ban
+ 	if (MTK_IOMMU_HAS_FLAG(data->plat_data, WR_THROT_EN)) {
+ 		/* write command throttling mode */
+ 		regval = readl_relaxed(bank0->base + REG_MMU_WR_LEN_CTRL);
+-		regval &= ~F_MMU_WR_THROT_DIS_MASK;
++		if (data->plat_data->m4u_plat == M4U_MT6765)
++			regval &= ~F_MMU_WR_THROT_DIS_MASK_MT6765;
++		else
++			regval &= ~F_MMU_WR_THROT_DIS_MASK;
+ 		writel_relaxed(regval, bank0->base + REG_MMU_WR_LEN_CTRL);
+ 	}
+ 
+@@ -1086,6 +1226,9 @@ static int mtk_iommu_hw_init(const struct mtk_iommu_data *data, unsigned int ban
+ 	}
+ 	writel_relaxed(regval, bank0->base + REG_MMU_MISC_CTRL);
+ 
++	if (data->plat_data->m4u_plat == M4U_MT6765)
++		mt6765_iommu_config(bank0->base);
++
+ 	/* Independent settings for each bank */
+ 	regval = F_L2_MULIT_HIT_EN |
+ 		F_TABLE_WALK_FAULT_INT_EN |
+@@ -1509,6 +1652,9 @@ static int __maybe_unused mtk_iommu_runtime_resume(struct device *dev)
+ 		writel(m4u_dom->cfg.arm_v7s_cfg.ttbr, base + REG_MMU_PT_BASE_ADDR);
+ 	} while (++i < data->plat_data->banks_num);
+ 
++	if (data->plat_data->m4u_plat == M4U_MT6765 && data->bank[0].m4u_dom)
++		mt6765_iommu_config(data->bank[0].base);
++
+ 	/*
+ 	 * Users may allocate dma buffer before they call pm_runtime_get,
+ 	 * in which case it will lack the necessary tlb flush.
+@@ -1524,6 +1670,17 @@ static const struct dev_pm_ops mtk_iommu_pm_ops = {
+ 				     pm_runtime_force_resume)
+ };
+ 
++static const struct mtk_iommu_plat_data mt6765_data = {
++	.m4u_plat	= M4U_MT6765,
++	.flags		= MTK_IOMMU_TYPE_MM | RESET_AXI | WR_THROT_EN,
++	.inv_sel_reg	= REG_MMU_INV_SEL_GEN1,
++	.banks_num	= 1,
++	.banks_enable	= {true},
++	.iova_region	= single_domain,
++	.iova_region_nr	= ARRAY_SIZE(single_domain),
++	.larbid_remap	= {{0}, {1}, {2}, {3}},
++};
++
+ static const struct mtk_iommu_plat_data mt2712_data = {
+ 	.m4u_plat     = M4U_MT2712,
+ 	.flags        = HAS_4GB_MODE | HAS_BCLK | HAS_VLD_PA_RNG | SHARE_PGTABLE |
+@@ -1786,6 +1943,7 @@ static const struct mtk_iommu_plat_data mt8365_data = {
+ };
+ 
+ static const struct of_device_id mtk_iommu_of_ids[] = {
++	{ .compatible = "mediatek,mt6765-m4u", .data = &mt6765_data},
+ 	{ .compatible = "mediatek,mt2712-m4u", .data = &mt2712_data},
+ 	{ .compatible = "mediatek,mt6779-m4u", .data = &mt6779_data},
+ 	{ .compatible = "mediatek,mt6795-m4u", .data = &mt6795_data},
+diff --git a/drivers/mailbox/mtk-cmdq-mailbox.c b/drivers/mailbox/mtk-cmdq-mailbox.c
+index f1159dabc..74bcf8a66 100644
+--- a/drivers/mailbox/mtk-cmdq-mailbox.c
++++ b/drivers/mailbox/mtk-cmdq-mailbox.c
+@@ -732,6 +732,13 @@ static const struct dev_pm_ops cmdq_pm_ops = {
+ 			   cmdq_runtime_resume, NULL)
+ };
+ 
++static const struct gce_plat gce_plat_mt6765 = {
++	.thread_nr = 16,
++	.shift = 0,
++	.control_by_sw = false,
++	.gce_num = 1
++};
++
+ static const struct gce_plat gce_plat_mt6779 = {
+ 	.thread_nr = 24,
+ 	.shift = 3,
+@@ -783,6 +790,7 @@ static const struct gce_plat gce_plat_mt8195 = {
+ };
+ 
+ static const struct of_device_id cmdq_of_ids[] = {
++	{.compatible = "mediatek,mt6765-gce", .data = (void *)&gce_plat_mt6765},
+ 	{.compatible = "mediatek,mt6779-gce", .data = (void *)&gce_plat_mt6779},
+ 	{.compatible = "mediatek,mt8173-gce", .data = (void *)&gce_plat_mt8173},
+ 	{.compatible = "mediatek,mt8183-gce", .data = (void *)&gce_plat_mt8183},
+diff --git a/drivers/mmc/host/mtk-sd.c b/drivers/mmc/host/mtk-sd.c
+index be9954f5b..eda6d4ea4 100644
+--- a/drivers/mmc/host/mtk-sd.c
++++ b/drivers/mmc/host/mtk-sd.c
+@@ -508,6 +508,24 @@ static const struct mtk_mmc_compatible mt2712_compat = {
+ 	.support_64g = true,
+ };
+ 
++static const struct mtk_mmc_compatible mt6765_compat = {
++	.clk_div_bits = 12,
++	.recheck_sdio_irq = false,
++	.hs400_tune = false,
++	/*
++	 * Its pad delays, and the data strobe's with them, live in the top
++	 * block. 6.12 maps that block from the second "reg" entry and uses it
++	 * whenever it is present, so no explicit needs_top_base flag is needed.
++	 */
++	.pad_tune_reg = MSDC_PAD_TUNE0,
++	.async_fifo = true,
++	.data_tune = false,
++	.busy_check = true,
++	.stop_clk_fix = true,
++	.enhance_rx = true,
++	.support_64g = false,
++};
++
+ static const struct mtk_mmc_compatible mt6779_compat = {
+ 	.clk_div_bits = 12,
+ 	.recheck_sdio_irq = false,
+@@ -626,6 +644,7 @@ static const struct mtk_mmc_compatible mt8516_compat = {
+ static const struct of_device_id msdc_of_ids[] = {
+ 	{ .compatible = "mediatek,mt2701-mmc", .data = &mt2701_compat},
+ 	{ .compatible = "mediatek,mt2712-mmc", .data = &mt2712_compat},
++	{ .compatible = "mediatek,mt6765-mmc", .data = &mt6765_compat},
+ 	{ .compatible = "mediatek,mt6779-mmc", .data = &mt6779_compat},
+ 	{ .compatible = "mediatek,mt6795-mmc", .data = &mt6795_compat},
+ 	{ .compatible = "mediatek,mt7620-mmc", .data = &mt7620_compat},
+diff --git a/drivers/pmdomain/mediatek/mt6765-pm-domains.h b/drivers/pmdomain/mediatek/mt6765-pm-domains.h
+new file mode 100644
+index 000000000..ae1732b3b
+--- /dev/null
++++ b/drivers/pmdomain/mediatek/mt6765-pm-domains.h
+@@ -0,0 +1,172 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++
++#ifndef __MT6765_PM_DOMAINS_H
++#define __MT6765_PM_DOMAINS_H
++
++#include "mtk-pm-domains.h"
++#include <dt-bindings/power/mediatek,mt6765-power.h>
++
++/*
++ * MT6765 power domain support, adapted to the 6.12 scpsys data model:
++ *  - no .ext_sram_iso_offs/.ext_sram_iso_mask (fields absent in 6.12);
++ *    MD_SRAM_ISO_CON (0x394) is therefore not driven here
++ *  - no MTK_SCPD_MODEM_LEGACY_PWRSEQ / MTK_SCPD_EXT_SRAM_ISO caps
++ *  - no per-SoC .bus_prot_blocks list; the bus-prot component is carried
++ *    in the bp_cfg flags word, as in every other 6.12 SoC
++ */
++
++#define MT6765_PWR_STATUS 0x180
++#define MT6765_PWR_STATUS_2ND 0x184
++
++static const struct scpsys_domain_data scpsys_domain_data_mt6765[] = {
++	[MT6765_POWER_DOMAIN_MD1] = {
++		.name = "md1",
++		.sta_mask = BIT(0),
++		.ctl_offs = 0x320,
++		.pwr_sta_offs = MT6765_PWR_STATUS,
++		.pwr_sta2nd_offs = MT6765_PWR_STATUS_2ND,
++		.sram_pdn_bits = GENMASK(8, 8),
++		.sram_pdn_ack_bits = 0,
++		/* MD_EXTRA_PWR_CON */
++		.ext_buck_iso_offs = 0x398,
++		.ext_buck_iso_mask = BIT(0),
++		/*
++		 * Off until the modem driver boots the modem, instead of being
++		 * powered at probe and powered off again as unused. A running
++		 * modem stays powered through system sleep: the modem driver
++		 * keeps the domain on by marking its device as awake path.
++		 */
++		.caps = MTK_SCPD_KEEP_DEFAULT_OFF | MTK_SCPD_ACTIVE_WAKEUP,
++		.bp_cfg = {
++			/* PERI2MD, then the MD bus masters and MD2PERI */
++			BUS_PROT_WR_IGN(INFRA, BIT(7), 0x2a0, 0x2a4, 0x228),
++			BUS_PROT_WR_IGN(INFRA, BIT(3) | BIT(4),
++					0x2a0, 0x2a4, 0x228),
++			BUS_PROT_WR_IGN(INFRA, BIT(6), 0x2a8, 0x2ac, 0x258),
++		},
++	},
++	[MT6765_POWER_DOMAIN_CONN] = {
++		.name = "conn",
++		.sta_mask = PWR_STATUS_CONN,
++		.ctl_offs = 0x32c,
++		.pwr_sta_offs = MT6765_PWR_STATUS,
++		.pwr_sta2nd_offs = MT6765_PWR_STATUS_2ND,
++		.sram_pdn_bits = 0,
++		.sram_pdn_ack_bits = 0,
++		.caps = MTK_SCPD_KEEP_DEFAULT_OFF,
++		/*
++		 * Same steps as the vendor clk-mt6765-pg.c. The vendor code
++		 * never waits for the INFRA_TOPAXI_PROTECTEN_1 bit 18 ack, so
++		 * that step has no ack mask here; the others ack in STA1.
++		 */
++		.bp_cfg = {
++			BUS_PROT_WR_IGN(INFRA, BIT(13), 0x2a0, 0x2a4, 0x228),
++			_BUS_PROT(BIT(18), 0x2a8, 0x2ac, 0, 0x258,
++				  BUS_PROT_COMPONENT_INFRA |
++				  BUS_PROT_IGNORE_CLR_ACK),
++			BUS_PROT_WR_IGN(INFRA, BIT(14) | BIT(16),
++					0x2a0, 0x2a4, 0x228),
++		},
++	},
++	/*
++	 * DPY (the DRAM controller) and IFR (infra) have no consumers. Once
++	 * SCPSYS syncs, genpd powers unused domains off, and that hung the
++	 * board at boot. The SPM firmware handles them in system sleep.
++	 */
++	[MT6765_POWER_DOMAIN_DPY] = {
++		.name = "dpy",
++		.sta_mask = BIT(2),
++		.ctl_offs = 0x31c,
++		.pwr_sta_offs = MT6765_PWR_STATUS,
++		.pwr_sta2nd_offs = MT6765_PWR_STATUS_2ND,
++		.sram_pdn_bits = GENMASK(11, 8),
++		.sram_pdn_ack_bits = GENMASK(15, 12),
++		.caps = MTK_SCPD_ALWAYS_ON,
++	},
++	[MT6765_POWER_DOMAIN_DISP] = {
++		.name = "disp",
++		.sta_mask = PWR_STATUS_DISP,
++		.ctl_offs = 0x30c,
++		.pwr_sta_offs = MT6765_PWR_STATUS,
++		.pwr_sta2nd_offs = MT6765_PWR_STATUS_2ND,
++		.sram_pdn_bits = GENMASK(8, 8),
++		.sram_pdn_ack_bits = GENMASK(12, 12),
++	},
++	[MT6765_POWER_DOMAIN_MFG] = {
++		.name = "mfg",
++		.sta_mask = PWR_STATUS_MFG,
++		.ctl_offs = 0x338,
++		.pwr_sta_offs = MT6765_PWR_STATUS,
++		.pwr_sta2nd_offs = MT6765_PWR_STATUS_2ND,
++		.sram_pdn_bits = GENMASK(8, 8),
++		.sram_pdn_ack_bits = GENMASK(12, 12),
++		.bp_cfg = {
++			BUS_PROT_WR_IGN(INFRA, BIT(25), 0x2a0, 0x2a4, 0x228),
++			BUS_PROT_WR_IGN(INFRA, BIT(21) | BIT(22),
++					0x2a0, 0x2a4, 0x228),
++		},
++	},
++	[MT6765_POWER_DOMAIN_ISP] = {
++		.name = "isp",
++		.sta_mask = PWR_STATUS_ISP,
++		.ctl_offs = 0x308,
++		.pwr_sta_offs = MT6765_PWR_STATUS,
++		.pwr_sta2nd_offs = MT6765_PWR_STATUS_2ND,
++		.sram_pdn_bits = GENMASK(8, 8),
++		.sram_pdn_ack_bits = GENMASK(12, 12),
++	},
++
++	[MT6765_POWER_DOMAIN_IFR] = {
++		.name = "ifr",
++		.sta_mask = BIT(6),
++		.ctl_offs = 0x318,
++		.pwr_sta_offs = MT6765_PWR_STATUS,
++		.pwr_sta2nd_offs = MT6765_PWR_STATUS_2ND,
++		.sram_pdn_bits = GENMASK(8, 8),
++		.sram_pdn_ack_bits = GENMASK(12, 12),
++		.caps = MTK_SCPD_ALWAYS_ON,
++	},
++	[MT6765_POWER_DOMAIN_MFG_CORE0] = {
++		.name = "mfg_core0",
++		.sta_mask = BIT(7),
++		.ctl_offs = 0x34c,
++		.pwr_sta_offs = MT6765_PWR_STATUS,
++		.pwr_sta2nd_offs = MT6765_PWR_STATUS_2ND,
++		.sram_pdn_bits = GENMASK(8, 8),
++		.sram_pdn_ack_bits = GENMASK(12, 12),
++	},
++	[MT6765_POWER_DOMAIN_MFG_ASYNC] = {
++		.name = "mfg_async",
++		.sta_mask = PWR_STATUS_MFG_ASYNC,
++		.ctl_offs = 0x334,
++		.pwr_sta_offs = MT6765_PWR_STATUS,
++		.pwr_sta2nd_offs = MT6765_PWR_STATUS_2ND,
++		.sram_pdn_bits = 0,
++		.sram_pdn_ack_bits = 0,
++	},
++	[MT6765_POWER_DOMAIN_CAM] = {
++		.name = "cam",
++		.sta_mask = BIT(25),
++		.ctl_offs = 0x344,
++		.pwr_sta_offs = MT6765_PWR_STATUS,
++		.pwr_sta2nd_offs = MT6765_PWR_STATUS_2ND,
++		.sram_pdn_bits = GENMASK(9, 8),
++		.sram_pdn_ack_bits = GENMASK(13, 12),
++	},
++	[MT6765_POWER_DOMAIN_VCODEC] = {
++		.name = "vcodec",
++		.sta_mask = BIT(26),
++		.ctl_offs = 0x300,
++		.pwr_sta_offs = MT6765_PWR_STATUS,
++		.pwr_sta2nd_offs = MT6765_PWR_STATUS_2ND,
++		.sram_pdn_bits = GENMASK(8, 8),
++		.sram_pdn_ack_bits = GENMASK(12, 12),
++    },
++};
++
++static const struct scpsys_soc_data mt6765_scpsys_data = {
++	.domains_data = scpsys_domain_data_mt6765,
++	.num_domains = ARRAY_SIZE(scpsys_domain_data_mt6765),
++};
++
++#endif /* __MT6765_PM_DOMAINS_H */
+diff --git a/drivers/pmdomain/mediatek/mtk-pm-domains.c b/drivers/pmdomain/mediatek/mtk-pm-domains.c
+index 88406e9ac..c2832d018 100644
+--- a/drivers/pmdomain/mediatek/mtk-pm-domains.c
++++ b/drivers/pmdomain/mediatek/mtk-pm-domains.c
+@@ -16,6 +16,7 @@
+ #include <linux/regulator/consumer.h>
+ #include <linux/soc/mediatek/infracfg.h>
+ 
++#include "mt6765-pm-domains.h"
+ #include "mt6795-pm-domains.h"
+ #include "mt8167-pm-domains.h"
+ #include "mt8173-pm-domains.h"
+@@ -618,6 +619,10 @@ static void scpsys_domain_cleanup(struct scpsys *scpsys)
+ }
+ 
+ static const struct of_device_id scpsys_of_match[] = {
++	{
++		.compatible = "mediatek,mt6765-power-controller",
++		.data = &mt6765_scpsys_data,
++	},
+ 	{
+ 		.compatible = "mediatek,mt6795-power-controller",
+ 		.data = &mt6795_scpsys_data,
+diff --git a/drivers/watchdog/mtk_wdt.c b/drivers/watchdog/mtk_wdt.c
+index 43fb9309a..d69ee9f31 100644
+--- a/drivers/watchdog/mtk_wdt.c
++++ b/drivers/watchdog/mtk_wdt.c
+@@ -11,6 +11,7 @@
+ 
+ #include <dt-bindings/reset/mt2712-resets.h>
+ #include <dt-bindings/reset/mediatek,mt6735-wdt.h>
++#include <dt-bindings/reset/mediatek,mt6765-resets.h>
+ #include <dt-bindings/reset/mediatek,mt6795-resets.h>
+ #include <dt-bindings/reset/mt7986-resets.h>
+ #include <dt-bindings/reset/mt8183-resets.h>
+@@ -94,6 +95,10 @@ static const struct mtk_wdt_data mt6735_data = {
+ 	.toprgu_sw_rst_num = MT6735_TOPRGU_RST_NUM,
+ };
+ 
++static const struct mtk_wdt_data mt6765_data = {
++	.toprgu_sw_rst_num = MT6765_TOPRGU_RST_NUM,
++};
++
+ static const struct mtk_wdt_data mt6795_data = {
+ 	.toprgu_sw_rst_num = MT6795_TOPRGU_SW_RST_NUM,
+ };
+@@ -545,6 +550,7 @@ static const struct of_device_id mtk_wdt_dt_ids[] = {
+ 	{ .compatible = "mediatek,mt2712-wdt", .data = &mt2712_data },
+ 	{ .compatible = "mediatek,mt6589-wdt" },
+ 	{ .compatible = "mediatek,mt6735-wdt", .data = &mt6735_data },
++	{ .compatible = "mediatek,mt6765-wdt", .data = &mt6765_data },
+ 	{ .compatible = "mediatek,mt6795-wdt", .data = &mt6795_data },
+ 	{ .compatible = "mediatek,mt7986-wdt", .data = &mt7986_data },
+ 	{ .compatible = "mediatek,mt7988-wdt", .data = &mt7988_data },
+diff --git a/include/dt-bindings/clock/mt6765-clk.h b/include/dt-bindings/clock/mt6765-clk.h
+index eb97e5685..3e3d5e7fc 100644
+--- a/include/dt-bindings/clock/mt6765-clk.h
++++ b/include/dt-bindings/clock/mt6765-clk.h
+@@ -1,313 +1,321 @@
+-/* SPDX-License-Identifier: GPL-2.0 */
+-
+-#ifndef _DT_BINDINGS_CLK_MT6765_H
+-#define _DT_BINDINGS_CLK_MT6765_H
+-
+-/* FIX Clks */
+-#define CLK_TOP_CLK26M			0
+-
+-/* APMIXEDSYS */
+-#define CLK_APMIXED_ARMPLL_L		0
+-#define CLK_APMIXED_ARMPLL		1
+-#define CLK_APMIXED_CCIPLL		2
+-#define CLK_APMIXED_MAINPLL		3
+-#define CLK_APMIXED_MFGPLL		4
+-#define CLK_APMIXED_MMPLL		5
+-#define CLK_APMIXED_UNIV2PLL		6
+-#define CLK_APMIXED_MSDCPLL		7
+-#define CLK_APMIXED_APLL1		8
+-#define CLK_APMIXED_MPLL		9
+-#define CLK_APMIXED_ULPOSC1		10
+-#define CLK_APMIXED_ULPOSC2		11
+-#define CLK_APMIXED_SSUSB26M		12
+-#define CLK_APMIXED_APPLL26M		13
+-#define CLK_APMIXED_MIPIC0_26M		14
+-#define CLK_APMIXED_MDPLLGP26M		15
+-#define CLK_APMIXED_MMSYS_F26M		16
+-#define CLK_APMIXED_UFS26M		17
+-#define CLK_APMIXED_MIPIC1_26M		18
+-#define CLK_APMIXED_MEMPLL26M		19
+-#define CLK_APMIXED_CLKSQ_LVPLL_26M	20
+-#define CLK_APMIXED_MIPID0_26M		21
+-#define CLK_APMIXED_NR_CLK		22
+-
+-/* TOPCKGEN */
+-#define CLK_TOP_SYSPLL			0
+-#define CLK_TOP_SYSPLL_D2		1
+-#define CLK_TOP_SYSPLL1_D2		2
+-#define CLK_TOP_SYSPLL1_D4		3
+-#define CLK_TOP_SYSPLL1_D8		4
+-#define CLK_TOP_SYSPLL1_D16		5
+-#define CLK_TOP_SYSPLL_D3		6
+-#define CLK_TOP_SYSPLL2_D2		7
+-#define CLK_TOP_SYSPLL2_D4		8
+-#define CLK_TOP_SYSPLL2_D8		9
+-#define CLK_TOP_SYSPLL_D5		10
+-#define CLK_TOP_SYSPLL3_D2		11
+-#define CLK_TOP_SYSPLL3_D4		12
+-#define CLK_TOP_SYSPLL_D7		13
+-#define CLK_TOP_SYSPLL4_D2		14
+-#define CLK_TOP_SYSPLL4_D4		15
+-#define CLK_TOP_USB20_192M		16
+-#define CLK_TOP_USB20_192M_D4		17
+-#define CLK_TOP_USB20_192M_D8		18
+-#define CLK_TOP_USB20_192M_D16		19
+-#define CLK_TOP_USB20_192M_D32		20
+-#define CLK_TOP_UNIVPLL			21
+-#define CLK_TOP_UNIVPLL_D2		22
+-#define CLK_TOP_UNIVPLL1_D2		23
+-#define CLK_TOP_UNIVPLL1_D4		24
+-#define CLK_TOP_UNIVPLL_D3		25
+-#define CLK_TOP_UNIVPLL2_D2		26
+-#define CLK_TOP_UNIVPLL2_D4		27
+-#define CLK_TOP_UNIVPLL2_D8		28
+-#define CLK_TOP_UNIVPLL2_D32		29
+-#define CLK_TOP_UNIVPLL_D5		30
+-#define CLK_TOP_UNIVPLL3_D2		31
+-#define CLK_TOP_UNIVPLL3_D4		32
+-#define CLK_TOP_MMPLL			33
+-#define CLK_TOP_MMPLL_D2		34
+-#define CLK_TOP_MPLL			35
+-#define CLK_TOP_DA_MPLL_104M_DIV	36
+-#define CLK_TOP_DA_MPLL_52M_DIV		37
+-#define CLK_TOP_MFGPLL			38
+-#define CLK_TOP_MSDCPLL			39
+-#define CLK_TOP_MSDCPLL_D2		40
+-#define CLK_TOP_APLL1			41
+-#define CLK_TOP_APLL1_D2		42
+-#define CLK_TOP_APLL1_D4		43
+-#define CLK_TOP_APLL1_D8		44
+-#define CLK_TOP_ULPOSC1			45
+-#define CLK_TOP_ULPOSC1_D2		46
+-#define CLK_TOP_ULPOSC1_D4		47
+-#define CLK_TOP_ULPOSC1_D8		48
+-#define CLK_TOP_ULPOSC1_D16		49
+-#define CLK_TOP_ULPOSC1_D32		50
+-#define CLK_TOP_DMPLL			51
+-#define CLK_TOP_F_FRTC			52
+-#define CLK_TOP_F_F26M			53
+-#define CLK_TOP_AXI			54
+-#define CLK_TOP_MM			55
+-#define CLK_TOP_SCP			56
+-#define CLK_TOP_MFG			57
+-#define CLK_TOP_F_FUART			58
+-#define CLK_TOP_SPI			59
+-#define CLK_TOP_MSDC50_0		60
+-#define CLK_TOP_MSDC30_1		61
+-#define CLK_TOP_AUDIO			62
+-#define CLK_TOP_AUD_1			63
+-#define CLK_TOP_AUD_ENGEN1		64
+-#define CLK_TOP_F_FDISP_PWM		65
+-#define CLK_TOP_SSPM			66
+-#define CLK_TOP_DXCC			67
+-#define CLK_TOP_I2C			68
+-#define CLK_TOP_F_FPWM			69
+-#define CLK_TOP_F_FSENINF		70
+-#define CLK_TOP_AES_FDE			71
+-#define CLK_TOP_F_BIST2FPC		72
+-#define CLK_TOP_ARMPLL_DIVIDER_PLL0	73
+-#define CLK_TOP_ARMPLL_DIVIDER_PLL1	74
+-#define CLK_TOP_ARMPLL_DIVIDER_PLL2	75
+-#define CLK_TOP_DA_USB20_48M_DIV	76
+-#define CLK_TOP_DA_UNIV_48M_DIV		77
+-#define CLK_TOP_APLL12_DIV0		78
+-#define CLK_TOP_APLL12_DIV1		79
+-#define CLK_TOP_APLL12_DIV2		80
+-#define CLK_TOP_APLL12_DIV3		81
+-#define CLK_TOP_ARMPLL_DIVIDER_PLL0_EN	82
+-#define CLK_TOP_ARMPLL_DIVIDER_PLL1_EN	83
+-#define CLK_TOP_ARMPLL_DIVIDER_PLL2_EN	84
+-#define CLK_TOP_FMEM_OCC_DRC_EN		85
+-#define CLK_TOP_USB20_48M_EN		86
+-#define CLK_TOP_UNIVPLL_48M_EN		87
+-#define CLK_TOP_MPLL_104M_EN		88
+-#define CLK_TOP_MPLL_52M_EN		89
+-#define CLK_TOP_F_UFS_MP_SAP_CFG_EN	90
+-#define CLK_TOP_F_BIST2FPC_EN		91
+-#define CLK_TOP_MD_32K			92
+-#define CLK_TOP_MD_26M			93
+-#define CLK_TOP_MD2_32K			94
+-#define CLK_TOP_MD2_26M			95
+-#define CLK_TOP_AXI_SEL			96
+-#define CLK_TOP_MEM_SEL			97
+-#define CLK_TOP_MM_SEL			98
+-#define CLK_TOP_SCP_SEL			99
+-#define CLK_TOP_MFG_SEL			100
+-#define CLK_TOP_ATB_SEL			101
+-#define CLK_TOP_CAMTG_SEL		102
+-#define CLK_TOP_CAMTG1_SEL		103
+-#define CLK_TOP_CAMTG2_SEL		104
+-#define CLK_TOP_CAMTG3_SEL		105
+-#define CLK_TOP_UART_SEL		106
+-#define CLK_TOP_SPI_SEL			107
+-#define CLK_TOP_MSDC50_0_HCLK_SEL	108
+-#define CLK_TOP_MSDC50_0_SEL		109
+-#define CLK_TOP_MSDC30_1_SEL		110
+-#define CLK_TOP_AUDIO_SEL		111
+-#define CLK_TOP_AUD_INTBUS_SEL		112
+-#define CLK_TOP_AUD_1_SEL		113
+-#define CLK_TOP_AUD_ENGEN1_SEL		114
+-#define CLK_TOP_DISP_PWM_SEL		115
+-#define CLK_TOP_SSPM_SEL		116
+-#define CLK_TOP_DXCC_SEL		117
+-#define CLK_TOP_USB_TOP_SEL		118
+-#define CLK_TOP_SPM_SEL			119
+-#define CLK_TOP_I2C_SEL			120
+-#define CLK_TOP_PWM_SEL			121
+-#define CLK_TOP_SENINF_SEL		122
+-#define CLK_TOP_AES_FDE_SEL		123
+-#define CLK_TOP_PWRAP_ULPOSC_SEL	124
+-#define CLK_TOP_CAMTM_SEL		125
+-#define CLK_TOP_NR_CLK			126
+-
+-/* INFRACFG */
+-#define CLK_IFR_ICUSB			0
+-#define CLK_IFR_GCE			1
+-#define CLK_IFR_THERM			2
+-#define CLK_IFR_I2C_AP			3
+-#define CLK_IFR_I2C_CCU			4
+-#define CLK_IFR_I2C_SSPM		5
+-#define CLK_IFR_I2C_RSV			6
+-#define CLK_IFR_PWM_HCLK		7
+-#define CLK_IFR_PWM1			8
+-#define CLK_IFR_PWM2			9
+-#define CLK_IFR_PWM3			10
+-#define CLK_IFR_PWM4			11
+-#define CLK_IFR_PWM5			12
+-#define CLK_IFR_PWM			13
+-#define CLK_IFR_UART0			14
+-#define CLK_IFR_UART1			15
+-#define CLK_IFR_GCE_26M			16
+-#define CLK_IFR_CQ_DMA_FPC		17
+-#define CLK_IFR_BTIF			18
+-#define CLK_IFR_SPI0			19
+-#define CLK_IFR_MSDC0			20
+-#define CLK_IFR_MSDC1			21
+-#define CLK_IFR_TRNG			22
+-#define CLK_IFR_AUXADC			23
+-#define CLK_IFR_CCIF1_AP		24
+-#define CLK_IFR_CCIF1_MD		25
+-#define CLK_IFR_AUXADC_MD		26
+-#define CLK_IFR_AP_DMA			27
+-#define CLK_IFR_DEVICE_APC		28
+-#define CLK_IFR_CCIF_AP			29
+-#define CLK_IFR_AUDIO			30
+-#define CLK_IFR_CCIF_MD			31
+-#define CLK_IFR_RG_PWM_FBCLK6		32
+-#define CLK_IFR_DISP_PWM		33
+-#define CLK_IFR_CLDMA_BCLK		34
+-#define CLK_IFR_AUDIO_26M_BCLK		35
+-#define CLK_IFR_SPI1			36
+-#define CLK_IFR_I2C4			37
+-#define CLK_IFR_SPI2			38
+-#define CLK_IFR_SPI3			39
+-#define CLK_IFR_I2C5			40
+-#define CLK_IFR_I2C5_ARBITER		41
+-#define CLK_IFR_I2C5_IMM		42
+-#define CLK_IFR_I2C1_ARBITER		43
+-#define CLK_IFR_I2C1_IMM		44
+-#define CLK_IFR_I2C2_ARBITER		45
+-#define CLK_IFR_I2C2_IMM		46
+-#define CLK_IFR_SPI4			47
+-#define CLK_IFR_SPI5			48
+-#define CLK_IFR_CQ_DMA			49
+-#define CLK_IFR_FAES_FDE		50
+-#define CLK_IFR_MSDC0_SELF		51
+-#define CLK_IFR_MSDC1_SELF		52
+-#define CLK_IFR_I2C6			53
+-#define CLK_IFR_AP_MSDC0		54
+-#define CLK_IFR_MD_MSDC0		55
+-#define CLK_IFR_MSDC0_SRC		56
+-#define CLK_IFR_MSDC1_SRC		57
+-#define CLK_IFR_AES_TOP0_BCLK		58
+-#define CLK_IFR_MCU_PM_BCLK		59
+-#define CLK_IFR_CCIF2_AP		60
+-#define CLK_IFR_CCIF2_MD		61
+-#define CLK_IFR_CCIF3_AP		62
+-#define CLK_IFR_CCIF3_MD		63
+-#define CLK_IFR_NR_CLK			64
+-
+-/* AUDIO */
+-#define CLK_AUDIO_AFE			0
+-#define CLK_AUDIO_22M			1
+-#define CLK_AUDIO_APLL_TUNER		2
+-#define CLK_AUDIO_ADC			3
+-#define CLK_AUDIO_DAC			4
+-#define CLK_AUDIO_DAC_PREDIS		5
+-#define CLK_AUDIO_TML			6
+-#define CLK_AUDIO_I2S1_BCLK		7
+-#define CLK_AUDIO_I2S2_BCLK		8
+-#define CLK_AUDIO_I2S3_BCLK		9
+-#define CLK_AUDIO_I2S4_BCLK		10
+-#define CLK_AUDIO_NR_CLK		11
+-
+-/* MIPI_RX_ANA_CSI0A */
+-
+-#define CLK_MIPI0A_CSR_CSI_EN_0A	0
+-#define CLK_MIPI0A_NR_CLK		1
+-
+-/* MMSYS_CONFIG */
+-
+-#define CLK_MM_MDP_RDMA0		0
+-#define CLK_MM_MDP_CCORR0		1
+-#define CLK_MM_MDP_RSZ0			2
+-#define CLK_MM_MDP_RSZ1			3
+-#define CLK_MM_MDP_TDSHP0		4
+-#define CLK_MM_MDP_WROT0		5
+-#define CLK_MM_MDP_WDMA0		6
+-#define CLK_MM_DISP_OVL0		7
+-#define CLK_MM_DISP_OVL0_2L		8
+-#define CLK_MM_DISP_RSZ0		9
+-#define CLK_MM_DISP_RDMA0		10
+-#define CLK_MM_DISP_WDMA0		11
+-#define CLK_MM_DISP_COLOR0		12
+-#define CLK_MM_DISP_CCORR0		13
+-#define CLK_MM_DISP_AAL0		14
+-#define CLK_MM_DISP_GAMMA0		15
+-#define CLK_MM_DISP_DITHER0		16
+-#define CLK_MM_DSI0			17
+-#define CLK_MM_FAKE_ENG			18
+-#define CLK_MM_SMI_COMMON		19
+-#define CLK_MM_SMI_LARB0		20
+-#define CLK_MM_SMI_COMM0		21
+-#define CLK_MM_SMI_COMM1		22
+-#define CLK_MM_CAM_MDP			23
+-#define CLK_MM_SMI_IMG			24
+-#define CLK_MM_SMI_CAM			25
+-#define CLK_MM_IMG_DL_RELAY		26
+-#define CLK_MM_IMG_DL_ASYNC_TOP		27
+-#define CLK_MM_DIG_DSI			28
+-#define CLK_MM_F26M_HRTWT		29
+-#define CLK_MM_NR_CLK			30
+-
+-/* IMGSYS */
+-
+-#define CLK_IMG_LARB2			0
+-#define CLK_IMG_DIP			1
+-#define CLK_IMG_FDVT			2
+-#define CLK_IMG_DPE			3
+-#define CLK_IMG_RSC			4
+-#define CLK_IMG_NR_CLK			5
+-
+-/* VENCSYS */
+-
+-#define CLK_VENC_SET0_LARB		0
+-#define CLK_VENC_SET1_VENC		1
+-#define CLK_VENC_SET2_JPGENC		2
+-#define CLK_VENC_SET3_VDEC		3
+-#define CLK_VENC_NR_CLK			4
+-
+-/* CAMSYS */
+-
+-#define CLK_CAM_LARB3			0
+-#define CLK_CAM_DFP_VAD			1
+-#define CLK_CAM				2
+-#define CLK_CAMTG			3
+-#define CLK_CAM_SENINF			4
+-#define CLK_CAMSV0			5
+-#define CLK_CAMSV1			6
+-#define CLK_CAMSV2			7
+-#define CLK_CAM_CCU			8
+-#define CLK_CAM_NR_CLK			9
+-
+-#endif /* _DT_BINDINGS_CLK_MT6765_H */
++/* SPDX-License-Identifier: GPL-2.0 */
++
++#ifndef _DT_BINDINGS_CLK_MT6765_H
++#define _DT_BINDINGS_CLK_MT6765_H
++
++/* FIX Clks */
++#define CLK_TOP_CLK26M			0
++
++/* APMIXEDSYS */
++#define CLK_APMIXED_ARMPLL_L		0
++#define CLK_APMIXED_ARMPLL		1
++#define CLK_APMIXED_CCIPLL		2
++#define CLK_APMIXED_MAINPLL		3
++#define CLK_APMIXED_MFGPLL		4
++#define CLK_APMIXED_MMPLL		5
++#define CLK_APMIXED_UNIV2PLL		6
++#define CLK_APMIXED_MSDCPLL		7
++#define CLK_APMIXED_APLL1		8
++#define CLK_APMIXED_MPLL		9
++#define CLK_APMIXED_ULPOSC1		10
++#define CLK_APMIXED_ULPOSC2		11
++#define CLK_APMIXED_SSUSB26M		12
++#define CLK_APMIXED_APPLL26M		13
++#define CLK_APMIXED_MIPIC0_26M		14
++#define CLK_APMIXED_MDPLLGP26M		15
++#define CLK_APMIXED_MMSYS_F26M		16
++#define CLK_APMIXED_UFS26M		17
++#define CLK_APMIXED_MIPIC1_26M		18
++#define CLK_APMIXED_MEMPLL26M		19
++#define CLK_APMIXED_CLKSQ_LVPLL_26M	20
++#define CLK_APMIXED_MIPID0_26M		21
++#define CLK_APMIXED_NR_CLK		22
++
++/* TOPCKGEN */
++#define CLK_TOP_SYSPLL			0
++#define CLK_TOP_SYSPLL_D2		1
++#define CLK_TOP_SYSPLL1_D2		2
++#define CLK_TOP_SYSPLL1_D4		3
++#define CLK_TOP_SYSPLL1_D8		4
++#define CLK_TOP_SYSPLL1_D16		5
++#define CLK_TOP_SYSPLL_D3		6
++#define CLK_TOP_SYSPLL2_D2		7
++#define CLK_TOP_SYSPLL2_D4		8
++#define CLK_TOP_SYSPLL2_D8		9
++#define CLK_TOP_SYSPLL_D5		10
++#define CLK_TOP_SYSPLL3_D2		11
++#define CLK_TOP_SYSPLL3_D4		12
++#define CLK_TOP_SYSPLL_D7		13
++#define CLK_TOP_SYSPLL4_D2		14
++#define CLK_TOP_SYSPLL4_D4		15
++#define CLK_TOP_USB20_192M		16
++#define CLK_TOP_USB20_192M_D4		17
++#define CLK_TOP_USB20_192M_D8		18
++#define CLK_TOP_USB20_192M_D16		19
++#define CLK_TOP_USB20_192M_D32		20
++#define CLK_TOP_UNIVPLL			21
++#define CLK_TOP_UNIVPLL_D2		22
++#define CLK_TOP_UNIVPLL1_D2		23
++#define CLK_TOP_UNIVPLL1_D4		24
++#define CLK_TOP_UNIVPLL_D3		25
++#define CLK_TOP_UNIVPLL2_D2		26
++#define CLK_TOP_UNIVPLL2_D4		27
++#define CLK_TOP_UNIVPLL2_D8		28
++#define CLK_TOP_UNIVPLL2_D32		29
++#define CLK_TOP_UNIVPLL_D5		30
++#define CLK_TOP_UNIVPLL3_D2		31
++#define CLK_TOP_UNIVPLL3_D4		32
++#define CLK_TOP_MMPLL			33
++#define CLK_TOP_MMPLL_D2		34
++#define CLK_TOP_MPLL			35
++#define CLK_TOP_DA_MPLL_104M_DIV	36
++#define CLK_TOP_DA_MPLL_52M_DIV		37
++#define CLK_TOP_MFGPLL			38
++#define CLK_TOP_MSDCPLL			39
++#define CLK_TOP_MSDCPLL_D2		40
++#define CLK_TOP_APLL1			41
++#define CLK_TOP_APLL1_D2		42
++#define CLK_TOP_APLL1_D4		43
++#define CLK_TOP_APLL1_D8		44
++#define CLK_TOP_ULPOSC1			45
++#define CLK_TOP_ULPOSC1_D2		46
++#define CLK_TOP_ULPOSC1_D4		47
++#define CLK_TOP_ULPOSC1_D8		48
++#define CLK_TOP_ULPOSC1_D16		49
++#define CLK_TOP_ULPOSC1_D32		50
++#define CLK_TOP_DMPLL			51
++#define CLK_TOP_F_FRTC			52
++#define CLK_TOP_F_F26M			53
++#define CLK_TOP_AXI			54
++#define CLK_TOP_MM			55
++#define CLK_TOP_SCP			56
++#define CLK_TOP_MFG			57
++#define CLK_TOP_F_FUART			58
++#define CLK_TOP_SPI			59
++#define CLK_TOP_MSDC50_0		60
++#define CLK_TOP_MSDC30_1		61
++#define CLK_TOP_AUDIO			62
++#define CLK_TOP_AUD_1			63
++#define CLK_TOP_AUD_ENGEN1		64
++#define CLK_TOP_F_FDISP_PWM		65
++#define CLK_TOP_SSPM			66
++#define CLK_TOP_DXCC			67
++#define CLK_TOP_I2C			68
++#define CLK_TOP_F_FPWM			69
++#define CLK_TOP_F_FSENINF		70
++#define CLK_TOP_AES_FDE			71
++#define CLK_TOP_F_BIST2FPC		72
++#define CLK_TOP_ARMPLL_DIVIDER_PLL0	73
++#define CLK_TOP_ARMPLL_DIVIDER_PLL1	74
++#define CLK_TOP_ARMPLL_DIVIDER_PLL2	75
++#define CLK_TOP_DA_USB20_48M_DIV	76
++#define CLK_TOP_DA_UNIV_48M_DIV		77
++#define CLK_TOP_APLL12_DIV0		78
++#define CLK_TOP_APLL12_DIV1		79
++#define CLK_TOP_APLL12_DIV2		80
++#define CLK_TOP_APLL12_DIV3		81
++#define CLK_TOP_ARMPLL_DIVIDER_PLL0_EN	82
++#define CLK_TOP_ARMPLL_DIVIDER_PLL1_EN	83
++#define CLK_TOP_ARMPLL_DIVIDER_PLL2_EN	84
++#define CLK_TOP_FMEM_OCC_DRC_EN		85
++#define CLK_TOP_USB20_48M_EN		86
++#define CLK_TOP_UNIVPLL_48M_EN		87
++#define CLK_TOP_MPLL_104M_EN		88
++#define CLK_TOP_MPLL_52M_EN		89
++#define CLK_TOP_F_UFS_MP_SAP_CFG_EN	90
++#define CLK_TOP_F_BIST2FPC_EN		91
++#define CLK_TOP_MD_32K			92
++#define CLK_TOP_MD_26M			93
++#define CLK_TOP_MD2_32K			94
++#define CLK_TOP_MD2_26M			95
++#define CLK_TOP_AXI_SEL			96
++#define CLK_TOP_MEM_SEL			97
++#define CLK_TOP_MM_SEL			98
++#define CLK_TOP_SCP_SEL			99
++#define CLK_TOP_MFG_SEL			100
++#define CLK_TOP_ATB_SEL			101
++#define CLK_TOP_CAMTG_SEL		102
++#define CLK_TOP_CAMTG1_SEL		103
++#define CLK_TOP_CAMTG2_SEL		104
++#define CLK_TOP_CAMTG3_SEL		105
++#define CLK_TOP_UART_SEL		106
++#define CLK_TOP_SPI_SEL			107
++#define CLK_TOP_MSDC50_0_HCLK_SEL	108
++#define CLK_TOP_MSDC50_0_SEL		109
++#define CLK_TOP_MSDC30_1_SEL		110
++#define CLK_TOP_AUDIO_SEL		111
++#define CLK_TOP_AUD_INTBUS_SEL		112
++#define CLK_TOP_AUD_1_SEL		113
++#define CLK_TOP_AUD_ENGEN1_SEL		114
++#define CLK_TOP_DISP_PWM_SEL		115
++#define CLK_TOP_SSPM_SEL		116
++#define CLK_TOP_DXCC_SEL		117
++#define CLK_TOP_USB_TOP_SEL		118
++#define CLK_TOP_SPM_SEL			119
++#define CLK_TOP_I2C_SEL			120
++#define CLK_TOP_PWM_SEL			121
++#define CLK_TOP_SENINF_SEL		122
++#define CLK_TOP_AES_FDE_SEL		123
++#define CLK_TOP_PWRAP_ULPOSC_SEL	124
++#define CLK_TOP_CAMTM_SEL		125
++#define CLK_TOP_NR_CLK			126
++
++/* INFRACFG */
++#define CLK_IFR_PMIC_AP			0
++#define CLK_IFR_ICUSB			1
++#define CLK_IFR_GCE			2
++#define CLK_IFR_THERM			3
++#define CLK_IFR_I2C_AP			4
++#define CLK_IFR_I2C_CCU			5
++#define CLK_IFR_I2C_SSPM		6
++#define CLK_IFR_I2C_RSV			7
++#define CLK_IFR_PWM_HCLK		8
++#define CLK_IFR_PWM1			9
++#define CLK_IFR_PWM2			10
++#define CLK_IFR_PWM3			11
++#define CLK_IFR_PWM4			12
++#define CLK_IFR_PWM5			13
++#define CLK_IFR_PWM			14
++#define CLK_IFR_UART0			15
++#define CLK_IFR_UART1			16
++#define CLK_IFR_GCE_26M			17
++#define CLK_IFR_CQ_DMA_FPC		18
++#define CLK_IFR_BTIF			19
++#define CLK_IFR_SPI0			20
++#define CLK_IFR_MSDC0			21
++#define CLK_IFR_MSDC1			22
++#define CLK_IFR_TRNG			23
++#define CLK_IFR_AUXADC			24
++#define CLK_IFR_CCIF1_AP		25
++#define CLK_IFR_CCIF1_MD		26
++#define CLK_IFR_AUXADC_MD		27
++#define CLK_IFR_AP_DMA			28
++#define CLK_IFR_DEVICE_APC		29
++#define CLK_IFR_CCIF_AP			30
++#define CLK_IFR_AUDIO			31
++#define CLK_IFR_CCIF_MD			32
++#define CLK_IFR_RG_PWM_FBCLK6		33
++#define CLK_IFR_DISP_PWM		34
++#define CLK_IFR_CLDMA_BCLK		35
++#define CLK_IFR_AUDIO_26M_BCLK		36
++#define CLK_IFR_SPI1			37
++#define CLK_IFR_I2C4			38
++#define CLK_IFR_SPI2			39
++#define CLK_IFR_SPI3			40
++#define CLK_IFR_I2C5			41
++#define CLK_IFR_I2C5_ARBITER		42
++#define CLK_IFR_I2C5_IMM		43
++#define CLK_IFR_I2C1_ARBITER		44
++#define CLK_IFR_I2C1_IMM		45
++#define CLK_IFR_I2C2_ARBITER		46
++#define CLK_IFR_I2C2_IMM		47
++#define CLK_IFR_SPI4			48
++#define CLK_IFR_SPI5			49
++#define CLK_IFR_CQ_DMA			50
++#define CLK_IFR_FAES_FDE		51
++#define CLK_IFR_MSDC0_SELF		52
++#define CLK_IFR_MSDC1_SELF		53
++#define CLK_IFR_I2C6			54
++#define CLK_IFR_AP_MSDC0		55
++#define CLK_IFR_MD_MSDC0		56
++#define CLK_IFR_MSDC0_SRC		57
++#define CLK_IFR_MSDC1_SRC		58
++#define CLK_IFR_AES_TOP0_BCLK		59
++#define CLK_IFR_MCU_PM_BCLK		60
++#define CLK_IFR_CCIF2_AP		61
++#define CLK_IFR_CCIF2_MD		62
++#define CLK_IFR_CCIF3_AP		63
++#define CLK_IFR_CCIF3_MD		64
++#define CLK_IFR_NR_CLK			65
++
++/* AUDIO */
++#define CLK_AUDIO_AFE			0
++#define CLK_AUDIO_22M			1
++#define CLK_AUDIO_APLL_TUNER		2
++#define CLK_AUDIO_ADC			3
++#define CLK_AUDIO_DAC			4
++#define CLK_AUDIO_DAC_PREDIS		5
++#define CLK_AUDIO_TML			6
++#define CLK_AUDIO_I2S1_BCLK		7
++#define CLK_AUDIO_I2S2_BCLK		8
++#define CLK_AUDIO_I2S3_BCLK		9
++#define CLK_AUDIO_I2S4_BCLK		10
++#define CLK_AUDIO_NR_CLK		11
++
++/* MIPI_RX_ANA_CSI0A */
++
++#define CLK_MIPI0A_CSR_CSI_EN_0A	0
++#define CLK_MIPI0A_NR_CLK		1
++
++/* MMSYS_CONFIG */
++
++#define CLK_MM_MDP_RDMA0		0
++#define CLK_MM_MDP_CCORR0		1
++#define CLK_MM_MDP_RSZ0			2
++#define CLK_MM_MDP_RSZ1			3
++#define CLK_MM_MDP_TDSHP0		4
++#define CLK_MM_MDP_WROT0		5
++#define CLK_MM_MDP_WDMA0		6
++#define CLK_MM_DISP_OVL0		7
++#define CLK_MM_DISP_OVL0_2L		8
++#define CLK_MM_DISP_RSZ0		9
++#define CLK_MM_DISP_RDMA0		10
++#define CLK_MM_DISP_WDMA0		11
++#define CLK_MM_DISP_COLOR0		12
++#define CLK_MM_DISP_CCORR0		13
++#define CLK_MM_DISP_AAL0		14
++#define CLK_MM_DISP_GAMMA0		15
++#define CLK_MM_DISP_DITHER0		16
++#define CLK_MM_DSI0			17
++#define CLK_MM_FAKE_ENG			18
++#define CLK_MM_SMI_COMMON		19
++#define CLK_MM_SMI_LARB0		20
++#define CLK_MM_SMI_COMM0		21
++#define CLK_MM_SMI_COMM1		22
++#define CLK_MM_CAM_MDP			23
++#define CLK_MM_SMI_IMG			24
++#define CLK_MM_SMI_CAM			25
++#define CLK_MM_IMG_DL_RELAY		26
++#define CLK_MM_IMG_DL_ASYNC_TOP		27
++#define CLK_MM_DIG_DSI			28
++#define CLK_MM_F26M_HRTWT		29
++#define CLK_MM_NR_CLK			30
++
++/* IMGSYS */
++
++#define CLK_IMG_LARB2			0
++#define CLK_IMG_DIP			1
++#define CLK_IMG_FDVT			2
++#define CLK_IMG_DPE			3
++#define CLK_IMG_RSC			4
++#define CLK_IMG_NR_CLK			5
++
++/* VENCSYS */
++
++#define CLK_VENC_SET0_LARB		0
++#define CLK_VENC_SET1_VENC		1
++#define CLK_VENC_SET2_JPGENC		2
++#define CLK_VENC_SET3_VDEC		3
++#define CLK_VENC_NR_CLK			4
++
++/* CAMSYS */
++
++#define CLK_CAM_LARB3			0
++#define CLK_CAM_DFP_VAD			1
++#define CLK_CAM				2
++#define CLK_CAMTG			3
++#define CLK_CAM_SENINF			4
++#define CLK_CAMSV0			5
++#define CLK_CAMSV1			6
++#define CLK_CAMSV2			7
++#define CLK_CAM_CCU			8
++#define CLK_CAM_NR_CLK			9
++
++/* MCUCFG */
++
++#define CLK_MCU_MP0_SEL			0
++#define CLK_MCU_MP1_SEL			1
++#define CLK_MCU_BUS_SEL			2
++#define CLK_MCU_NR_CLK			3
++
++#endif /* _DT_BINDINGS_CLK_MT6765_H */
+diff --git a/include/dt-bindings/iio/adc/mediatek,mt6357-auxadc.h b/include/dt-bindings/iio/adc/mediatek,mt6357-auxadc.h
+index 03ebb1d23..0573952f5 100644
+--- a/include/dt-bindings/iio/adc/mediatek,mt6357-auxadc.h
++++ b/include/dt-bindings/iio/adc/mediatek,mt6357-auxadc.h
+@@ -1,21 +1,22 @@
+-/* SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause */
+-
+-#ifndef _DT_BINDINGS_MEDIATEK_MT6357_AUXADC_H
+-#define _DT_BINDINGS_MEDIATEK_MT6357_AUXADC_H
+-
+-/* ADC Channel Index */
+-#define MT6357_AUXADC_BATADC		0
+-#define MT6357_AUXADC_ISENSE		1
+-#define MT6357_AUXADC_VCDT		2
+-#define MT6357_AUXADC_BAT_TEMP		3
+-#define MT6357_AUXADC_CHIP_TEMP		4
+-#define MT6357_AUXADC_ACCDET		5
+-#define MT6357_AUXADC_VDCXO		6
+-#define MT6357_AUXADC_TSX_TEMP		7
+-#define MT6357_AUXADC_HPOFS_CAL		8
+-#define MT6357_AUXADC_DCXO_TEMP		9
+-#define MT6357_AUXADC_VCORE_TEMP	10
+-#define MT6357_AUXADC_VPROC_TEMP	11
+-#define MT6357_AUXADC_VBAT		12
+-
+-#endif
++/* SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause */
++
++#ifndef _DT_BINDINGS_MEDIATEK_MT6357_AUXADC_H
++#define _DT_BINDINGS_MEDIATEK_MT6357_AUXADC_H
++
++/* ADC Channel Index */
++#define MT6357_AUXADC_BATADC		0
++#define MT6357_AUXADC_ISENSE		1
++#define MT6357_AUXADC_VCDT		2
++#define MT6357_AUXADC_BAT_TEMP		3
++#define MT6357_AUXADC_CHIP_TEMP		4
++#define MT6357_AUXADC_ACCDET		5
++#define MT6357_AUXADC_VDCXO		6
++#define MT6357_AUXADC_TSX_TEMP		7
++#define MT6357_AUXADC_HPOFS_CAL		8
++#define MT6357_AUXADC_DCXO_TEMP		9
++#define MT6357_AUXADC_VCORE_TEMP	10
++#define MT6357_AUXADC_VPROC_TEMP	11
++#define MT6357_AUXADC_VBAT		12
++#define MT6357_AUXADC_VBIF		13
++
++#endif
+diff --git a/include/dt-bindings/pinctrl/mt65xx.h b/include/dt-bindings/pinctrl/mt65xx.h
+index f5934abcd..0d580093b 100644
+--- a/include/dt-bindings/pinctrl/mt65xx.h
++++ b/include/dt-bindings/pinctrl/mt65xx.h
+@@ -1,41 +1,41 @@
+-/* SPDX-License-Identifier: GPL-2.0-only */
+-/*
+- * Copyright (c) 2014 MediaTek Inc.
+- * Author: Hongzhou.Yang <hongzhou.yang@mediatek.com>
+- */
+-
+-#ifndef _DT_BINDINGS_PINCTRL_MT65XX_H
+-#define _DT_BINDINGS_PINCTRL_MT65XX_H
+-
+-#define MTK_PIN_NO(x) ((x) << 8)
+-#define MTK_GET_PIN_NO(x) ((x) >> 8)
+-#define MTK_GET_PIN_FUNC(x) ((x) & 0xf)
+-
+-#define MTK_PUPD_SET_R1R0_00 100
+-#define MTK_PUPD_SET_R1R0_01 101
+-#define MTK_PUPD_SET_R1R0_10 102
+-#define MTK_PUPD_SET_R1R0_11 103
+-
+-#define MTK_PULL_SET_RSEL_000  200
+-#define MTK_PULL_SET_RSEL_001  201
+-#define MTK_PULL_SET_RSEL_010  202
+-#define MTK_PULL_SET_RSEL_011  203
+-#define MTK_PULL_SET_RSEL_100  204
+-#define MTK_PULL_SET_RSEL_101  205
+-#define MTK_PULL_SET_RSEL_110  206
+-#define MTK_PULL_SET_RSEL_111  207
+-
+-#define MTK_DRIVE_2mA  2
+-#define MTK_DRIVE_4mA  4
+-#define MTK_DRIVE_6mA  6
+-#define MTK_DRIVE_8mA  8
+-#define MTK_DRIVE_10mA 10
+-#define MTK_DRIVE_12mA 12
+-#define MTK_DRIVE_14mA 14
+-#define MTK_DRIVE_16mA 16
+-#define MTK_DRIVE_20mA 20
+-#define MTK_DRIVE_24mA 24
+-#define MTK_DRIVE_28mA 28
+-#define MTK_DRIVE_32mA 32
+-
+-#endif /* _DT_BINDINGS_PINCTRL_MT65XX_H */
++/* SPDX-License-Identifier: GPL-2.0-only */
++/*
++ * Copyright (c) 2014 MediaTek Inc.
++ * Author: Hongzhou.Yang <hongzhou.yang@mediatek.com>
++ */
++
++#ifndef _DT_BINDINGS_PINCTRL_MT65XX_H
++#define _DT_BINDINGS_PINCTRL_MT65XX_H
++
++#define MTK_PIN_NO(x) ((x) << 8)
++#define MTK_GET_PIN_NO(x) ((x) >> 8)
++#define MTK_GET_PIN_FUNC(x) ((x) & 0xf)
++
++#define MTK_PUPD_SET_R1R0_00 100
++#define MTK_PUPD_SET_R1R0_01 101
++#define MTK_PUPD_SET_R1R0_10 102
++#define MTK_PUPD_SET_R1R0_11 103
++
++#define MTK_PULL_SET_RSEL_000  200
++#define MTK_PULL_SET_RSEL_001  201
++#define MTK_PULL_SET_RSEL_010  202
++#define MTK_PULL_SET_RSEL_011  203
++#define MTK_PULL_SET_RSEL_100  204
++#define MTK_PULL_SET_RSEL_101  205
++#define MTK_PULL_SET_RSEL_110  206
++#define MTK_PULL_SET_RSEL_111  207
++
++#define MTK_DRIVE_2mA  2
++#define MTK_DRIVE_4mA  4
++#define MTK_DRIVE_6mA  6
++#define MTK_DRIVE_8mA  8
++#define MTK_DRIVE_10mA 10
++#define MTK_DRIVE_12mA 12
++#define MTK_DRIVE_14mA 14
++#define MTK_DRIVE_16mA 16
++#define MTK_DRIVE_20mA 20
++#define MTK_DRIVE_24mA 24
++#define MTK_DRIVE_28mA 28
++#define MTK_DRIVE_32mA 32
++
++#endif /* _DT_BINDINGS_PINCTRL_MT65XX_H */

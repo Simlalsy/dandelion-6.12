@@ -1,0 +1,148 @@
+=== git diff --stat (tracked) ===
+ arch/arm64/boot/dts/mediatek/Makefile              |   1 +
+ arch/arm64/boot/dts/mediatek/mt6357.dtsi           | 554 +++++++++---------
+ drivers/iommu/mtk_iommu.c                          | 160 +++++-
+ drivers/mailbox/mtk-cmdq-mailbox.c                 |   8 +
+ drivers/mmc/host/mtk-sd.c                          |  19 +
+ drivers/pmdomain/mediatek/mtk-pm-domains.c         |   5 +
+ drivers/watchdog/mtk_wdt.c                         |   6 +
+ include/dt-bindings/clock/mt6765-clk.h             | 634 +++++++++++----------
+ .../dt-bindings/iio/adc/mediatek,mt6357-auxadc.h   |  43 +-
+ include/dt-bindings/pinctrl/mt65xx.h               |  82 +--
+ 10 files changed, 859 insertions(+), 653 deletions(-)
+
+=== untracked (new files) relevant to this task ===
+?? arch/arm64/boot/dts/mediatek/mt6765-nokia-roo.dts
+?? arch/arm64/boot/dts/mediatek/mt6765.dtsi
+?? drivers/pmdomain/mediatek/mt6765-pm-domains.h
+?? include/dt-bindings/gce/mediatek,mt6765-gce.h
+?? include/dt-bindings/memory/mt6765-larb-port.h
+?? include/dt-bindings/pinctrl/mediatek,mt6765-pinfunc.h
+?? include/dt-bindings/power/mediatek,mt6765-power.h
+?? include/dt-bindings/reset/mediatek,mt6765-resets.h
+
+
+################ drivers/watchdog/mtk_wdt.c ################
+  diff --git a/drivers/watchdog/mtk_wdt.c b/drivers/watchdog/mtk_wdt.c
+  index 43fb9309a..d69ee9f31 100644
+  --- a/drivers/watchdog/mtk_wdt.c
+  +++ b/drivers/watchdog/mtk_wdt.c
+  @@ -11,6 +11,7 @@
+   
+   #include <dt-bindings/reset/mt2712-resets.h>
+   #include <dt-bindings/reset/mediatek,mt6735-wdt.h>
+  +#include <dt-bindings/reset/mediatek,mt6765-resets.h>
+   #include <dt-bindings/reset/mediatek,mt6795-resets.h>
+   #include <dt-bindings/reset/mt7986-resets.h>
+   #include <dt-bindings/reset/mt8183-resets.h>
+  @@ -94,6 +95,10 @@ static const struct mtk_wdt_data mt6735_data = {
+   	.toprgu_sw_rst_num = MT6735_TOPRGU_RST_NUM,
+   };
+   
+  +static const struct mtk_wdt_data mt6765_data = {
+  +	.toprgu_sw_rst_num = MT6765_TOPRGU_RST_NUM,
+  +};
+  +
+   static const struct mtk_wdt_data mt6795_data = {
+   	.toprgu_sw_rst_num = MT6795_TOPRGU_SW_RST_NUM,
+   };
+  @@ -545,6 +550,7 @@ static const struct of_device_id mtk_wdt_dt_ids[] = {
+   	{ .compatible = "mediatek,mt2712-wdt", .data = &mt2712_data },
+   	{ .compatible = "mediatek,mt6589-wdt" },
+   	{ .compatible = "mediatek,mt6735-wdt", .data = &mt6735_data },
+  +	{ .compatible = "mediatek,mt6765-wdt", .data = &mt6765_data },
+   	{ .compatible = "mediatek,mt6795-wdt", .data = &mt6795_data },
+   	{ .compatible = "mediatek,mt7986-wdt", .data = &mt7986_data },
+   	{ .compatible = "mediatek,mt7988-wdt", .data = &mt7988_data },
+
+################ drivers/mailbox/mtk-cmdq-mailbox.c ################
+  diff --git a/drivers/mailbox/mtk-cmdq-mailbox.c b/drivers/mailbox/mtk-cmdq-mailbox.c
+  index f1159dabc..74bcf8a66 100644
+  --- a/drivers/mailbox/mtk-cmdq-mailbox.c
+  +++ b/drivers/mailbox/mtk-cmdq-mailbox.c
+  @@ -732,6 +732,13 @@ static const struct dev_pm_ops cmdq_pm_ops = {
+   			   cmdq_runtime_resume, NULL)
+   };
+   
+  +static const struct gce_plat gce_plat_mt6765 = {
+  +	.thread_nr = 16,
+  +	.shift = 0,
+  +	.control_by_sw = false,
+  +	.gce_num = 1
+  +};
+  +
+   static const struct gce_plat gce_plat_mt6779 = {
+   	.thread_nr = 24,
+   	.shift = 3,
+  @@ -783,6 +790,7 @@ static const struct gce_plat gce_plat_mt8195 = {
+   };
+   
+   static const struct of_device_id cmdq_of_ids[] = {
+  +	{.compatible = "mediatek,mt6765-gce", .data = (void *)&gce_plat_mt6765},
+   	{.compatible = "mediatek,mt6779-gce", .data = (void *)&gce_plat_mt6779},
+   	{.compatible = "mediatek,mt8173-gce", .data = (void *)&gce_plat_mt8173},
+   	{.compatible = "mediatek,mt8183-gce", .data = (void *)&gce_plat_mt8183},
+
+################ drivers/mmc/host/mtk-sd.c ################
+  diff --git a/drivers/mmc/host/mtk-sd.c b/drivers/mmc/host/mtk-sd.c
+  index be9954f5b..eda6d4ea4 100644
+  --- a/drivers/mmc/host/mtk-sd.c
+  +++ b/drivers/mmc/host/mtk-sd.c
+  @@ -508,6 +508,24 @@ static const struct mtk_mmc_compatible mt2712_compat = {
+   	.support_64g = true,
+   };
+   
+  +static const struct mtk_mmc_compatible mt6765_compat = {
+  +	.clk_div_bits = 12,
+  +	.recheck_sdio_irq = false,
+  +	.hs400_tune = false,
+  +	/*
+  +	 * Its pad delays, and the data strobe's with them, live in the top
+  +	 * block. 6.12 maps that block from the second "reg" entry and uses it
+  +	 * whenever it is present, so no explicit needs_top_base flag is needed.
+  +	 */
+  +	.pad_tune_reg = MSDC_PAD_TUNE0,
+  +	.async_fifo = true,
+  +	.data_tune = false,
+  +	.busy_check = true,
+  +	.stop_clk_fix = true,
+  +	.enhance_rx = true,
+  +	.support_64g = false,
+  +};
+  +
+   static const struct mtk_mmc_compatible mt6779_compat = {
+   	.clk_div_bits = 12,
+   	.recheck_sdio_irq = false,
+  @@ -626,6 +644,7 @@ static const struct mtk_mmc_compatible mt8516_compat = {
+   static const struct of_device_id msdc_of_ids[] = {
+   	{ .compatible = "mediatek,mt2701-mmc", .data = &mt2701_compat},
+   	{ .compatible = "mediatek,mt2712-mmc", .data = &mt2712_compat},
+  +	{ .compatible = "mediatek,mt6765-mmc", .data = &mt6765_compat},
+   	{ .compatible = "mediatek,mt6779-mmc", .data = &mt6779_compat},
+   	{ .compatible = "mediatek,mt6795-mmc", .data = &mt6795_compat},
+   	{ .compatible = "mediatek,mt7620-mmc", .data = &mt7620_compat},
+
+################ drivers/pmdomain/mediatek/mtk-pm-domains.c ################
+  diff --git a/drivers/pmdomain/mediatek/mtk-pm-domains.c b/drivers/pmdomain/mediatek/mtk-pm-domains.c
+  index 88406e9ac..c2832d018 100644
+  --- a/drivers/pmdomain/mediatek/mtk-pm-domains.c
+  +++ b/drivers/pmdomain/mediatek/mtk-pm-domains.c
+  @@ -16,6 +16,7 @@
+   #include <linux/regulator/consumer.h>
+   #include <linux/soc/mediatek/infracfg.h>
+   
+  +#include "mt6765-pm-domains.h"
+   #include "mt6795-pm-domains.h"
+   #include "mt8167-pm-domains.h"
+   #include "mt8173-pm-domains.h"
+  @@ -618,6 +619,10 @@ static void scpsys_domain_cleanup(struct scpsys *scpsys)
+   }
+   
+   static const struct of_device_id scpsys_of_match[] = {
+  +	{
+  +		.compatible = "mediatek,mt6765-power-controller",
+  +		.data = &mt6765_scpsys_data,
+  +	},
+   	{
+   		.compatible = "mediatek,mt6795-power-controller",
+   		.data = &mt6795_scpsys_data,

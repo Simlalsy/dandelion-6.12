@@ -1,0 +1,30 @@
+=== relevant config symbols in the built .config ===
+  CONFIG_MTK_IOMMU           CONFIG_MTK_IOMMU=y
+  CONFIG_MTK_IOMMU_MM        (absent)
+  CONFIG_MTK_CMDQ            CONFIG_MTK_CMDQ=m
+  CONFIG_MTK_MMC             (absent)
+  CONFIG_MTK_WATCHDOG        (absent)
+  CONFIG_MTK_PM_DOMAINS      (absent)
+  CONFIG_MTK_SCPSYS          CONFIG_MTK_SCPSYS=y
+
+=== are the 5 objects present and newer than their sources? ===
+  drivers/iommu/mtk_iommu.o                      obj=14:24:43 src=14:24:22
+  drivers/mailbox/mtk-cmdq-mailbox.o             obj=14:23:41 src=14:23:17
+  drivers/mmc/host/mtk-sd.o                      obj=14:24:44 src=14:23:17
+  drivers/watchdog/mtk_wdt.o                     obj=14:24:43 src=14:23:17
+  drivers/pmdomain/mediatek/mtk-pm-domains.o     obj=14:24:43 src=14:23:17
+
+=== are the mt6765 symbols actually in vmlinux? ===
+  mt6765_data              ffff800081277f38 d mt6765_data
+  mt6765_compat            ffff80008169783a d mt6765_compat
+  gce_plat_mt6765          not in vmlinux
+  mt6765_scpsys_data       ffff8000815c3400 d mt6765_scpsys_data
+  mt6765_iommu_config      not in vmlinux
+  mt6765_iommu_isr         ffff800082357798 d mt6765_iommu_isr._rs
+
+=== built-in.a membership for the 5 drivers ===
+  drivers/iommu/built-in.a             IN: drivers/iommu/mtk_iommu.o
+  drivers/mailbox/built-in.a       (not listed)
+  drivers/mmc/host/built-in.a          IN: drivers/mmc/host/mtk-sd.o
+  drivers/watchdog/built-in.a          IN: drivers/watchdog/mtk_wdt.o
+  drivers/pmdomain/mediatek/built-in.a     IN: drivers/pmdomain/mediatek/mtk-pm-domains.o

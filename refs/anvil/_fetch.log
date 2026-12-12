@@ -1,0 +1,30 @@
+﻿MISS|404|todo.md|远程服务器返回错误: (404) 未找到。
+MISS|404|TODO.md|远程服务器返回错误: (404) 未找到。
+MISS|404|Todo.md|远程服务器返回错误: (404) 未找到。
+OK|5856|build.config.anvil|-> build.config.anvil | sha256:C9D96EA25434 | lines=83
+OK|6402|README.md|-> README.md | sha256:6FDF1AC5B503 | lines=116
+OK|727|README|-> README | sha256:BAD58D396F62 | lines=13
+OK|2059|arch/arm64/configs/|-> arch_arm64_configs.listing.txt | sha256:F8B840C5853C | lines=27
+MISS|404|device/mediateksample/mt6762_l32_tf/|远程服务器返回错误: (404) 未找到。
+MISS|404|device/|远程服务器返回错误: (404) 未找到。
+OK|43721|arch/arm64/configs/mt6765_device.config|-> mt6765_device.config | sha256:47DFF1F654C2 | lines=797
+OK|21|arch/arm64/configs/mgk.config|-> mgk.config | sha256:6C45B1D10611 | lines=1
+OK|42|arch/arm64/configs/entry_level.config|-> entry_level.config | sha256:153494318805 | lines=1
+OK|17908|arch/arm64/configs/gki_defconfig|-> gki_defconfig | sha256:38300833FAD7 | lines=701
+OK|1395|arch/arm64/configs/anvil_defconfig|-> anvil_defconfig | sha256:CA097D41DDA7 | lines=24
+OK|8591|arch/arm64/configs/k65v1_64_bsp_k510_defconfig|-> k65v1_64_bsp_k510_defconfig | sha256:5A5B1D7DF41D | lines=304
+OK|1082|arch/arm64/configs/q20_v1_factory.config|-> q20_v1_factory.config | sha256:61248A1E9343 | lines=30
+OK|1157|arch/arm64/configs/q20_v12_factory.config|-> q20_v12_factory.config | sha256:0F8CC22F19B2 | lines=33
+OK|25759|arch/arm64/configs/defconfig|-> arch_defconfig | sha256:38B3E141C736 | lines=1098
+OK|8739|arch/arm64/configs/k62v1_64_bsp_k510_defconfig|-> k62v1_64_bsp_k510_defconfig | sha256:49D20208AD2B | lines=311
+OK|608|kernel/configs/entry_level.config|-> kernel_configs_entry_level.config | sha256:02025F213FA2 | lines=15
+OK|19875|arch/arm64/configs/mgk_64_k510_defconfig|-> mgk_64_k510_defconfig | sha256:95EE436C8682 | lines=646
+OK|17644|arch/arm64/configs/mgk_64_kasan_k510_defconfig|-> mgk_64_kasan_k510_defconfig | sha256:FB667C5F5469 | lines=590
+OK|5963|Documentation/|-> Documentation.listing.txt | sha256:EAC1D44EFFC1 | lines=97
+OK|16378|arch/arm64/boot/dts/mediatek/|-> dts_mediatek.listing.txt | sha256:AD4021FA678E | lines=215
+OK|66530|arch/arm64/boot/dts/mediatek/anvil.dts|-> anvil.dts | sha256:051299D52DF5 | lines=1973
+OK|8043|arch/arm64/boot/dts/mediatek/cust_mt6765_msdc.dtsi|-> cust_mt6765_msdc.dtsi | sha256:F3018BF0EFB8 | lines=286
+OK|11151|arch/arm64/boot/dts/mediatek/mt6765-disable-unused.dtsi|-> mt6765-disable-unused.dtsi | sha256:E4B922D489DC | lines=279
+OK|2098|arch/arm64/boot/dts/mediatek/cust_mt6765_touch_720x1440.dtsi|-> cust_mt6765_touch_720x1440.dtsi | sha256:330058B0E334 | lines=90
+OK|140075|arch/arm64/boot/dts/mediatek/mt6765.dts|-> mt6765.dts | sha256:2A05ADB02633 | lines=4620
+OK|16378|arch/arm64/boot/dts/mediatek/|-> dts_mediatek.listing.txt | sha256:AD4021FA678E | lines=215

@@ -1,0 +1,152 @@
+==========================================
+ 6.12 vs 7.3.8 driver diff analysis
+==========================================
+
+############ drivers/pmdomain/mediatek/mtk-pm-domains.c ############
+  ref lines : 1642
+  dst lines : 742
+  -- mt6765 hits in REF --
+    24:#include "mt6765-pm-domains.h"
+    717: * Modem sequence of the MT6765 generation: the SRAM is powered and its
+    1459:		.compatible = "mediatek,mt6765-power-controller",
+    1460:		.data = &mt6765_scpsys_data,
+  -- mt6765 hits in DST (should be none) --
+
+############ drivers/mailbox/mtk-cmdq-mailbox.c ############
+  ref lines : 1001
+  dst lines : 821
+  -- mt6765 hits in REF --
+    896:static const struct gce_plat gce_plat_mt6765 = {
+    964:	{.compatible = "mediatek,mt6765-gce", .data = (void *)&gce_plat_mt6765},
+  -- mt6765 hits in DST (should be none) --
+
+############ drivers/iommu/mtk_iommu.c ############
+  ref lines : 2085
+  dst lines : 1820
+  -- mt6765 hits in REF --
+    52:#define REG_MMU_DUMMY_MT6765			0x044
+    53:#define F_MMU_IDLE_ENABLE_MT6765			BIT(0)
+    64:#define F_MMU_WR_THROT_DIS_MASK_MT6765		GENMASK(11, 10)
+    66:#define REG_MMU_COHERENCE_EN_MT6765		0x080
+    67:#define REG_MMU_IN_ORDER_WR_EN_MT6765		0x084
+    68:#define REG_MMU_TABLE_WALK_DIS_MT6765		0x088
+    101:#define REG_MMU_L2_FAULT_ST_MT6765		0x130
+    102:#define F_L2_TABLE_WALK_FAULT_MT6765		BIT(1)
+    103:#define REG_MMU_TBWALK_FAULT_VA_MT6765		0x138
+    182:	M4U_MT6765,
+    484:static irqreturn_t mt6765_iommu_isr(struct mtk_iommu_bank_data *bank)
+    494:	l2 = readl_relaxed(base + REG_MMU_L2_FAULT_ST_MT6765);
+    499:	if (l2 & F_L2_TABLE_WALK_FAULT_MT6765)
+    500:		walk = readl_relaxed(base + REG_MMU_TBWALK_FAULT_VA_MT6765);
+    517:	if (l2 & F_L2_TABLE_WALK_FAULT_MT6765)
+    570:	if (plat_data->m4u_plat == M4U_MT6765)
+    571:		return mt6765_iommu_isr(bank);
+    774:	else if (data->plat_data->m4u_plat == M4U_MT6765)
+    856:		if (data->plat_data->m4u_plat == M4U_MT6765)
+    866:		if (data->plat_data->m4u_plat == M4U_MT6765)
+    916:	if (dom->bank->parent_data->plat_data->m4u_plat == M4U_MT6765) {
+    1190:static void mt6765_iommu_config(void __iomem *base)
+    1194:	writel_relaxed(3, base + REG_MMU_COHERENCE_EN_MT6765);
+    1195:	writel_relaxed(0, base + REG_MMU_IN_ORDER_WR_EN_MT6765);
+    1196:	regval = readl_relaxed(base + REG_MMU_DUMMY_MT6765);
+    1197:	writel_relaxed(regval & ~F_MMU_IDLE_ENABLE_MT6765,
+    1198:		       base + REG_MMU_DUMMY_MT6765);
+    1200:	writel_relaxed(0, base + REG_MMU_TABLE_WALK_DIS_MT6765);
+    1239:		if (data->plat_data->m4u_plat == M4U_MT6765)
+    1240:			regval &= ~F_MMU_WR_THROT_DIS_MASK_MT6765;
+    1258:	if (data->plat_data->m4u_plat == M4U_MT6765)
+    1259:		mt6765_iommu_config(bank0->base);
+    1684:	if (data->plat_data->m4u_plat == M4U_MT6765 && data->bank[0].m4u_dom)
+    1685:		mt6765_iommu_config(data->bank[0].base);
+    1702:static const struct mtk_iommu_plat_data mt6765_data = {
+    1703:	.m4u_plat      = M4U_MT6765,
+    2050:	{ .compatible = "mediatek,mt6765-m4u", .data = &mt6765_data},
+  -- mt6765 hits in DST (should be none) --
+
+############ drivers/mmc/host/mtk-sd.c ############
+  ref lines : 3445
+  dst lines : 3140
+  -- mt6765 hits in REF --
+    564:static const struct mtk_mmc_compatible mt6765_compat = {
+    579:	/* As MediaTek's MT6765 BSP sets them for HS400 */
+    747:	{ .compatible = "mediatek,mt6765-mmc", .data = &mt6765_compat},
+  -- mt6765 hits in DST (should be none) --
+
+############ drivers/watchdog/mtk_wdt.c ############
+  ref lines : 562
+  dst lines : 584
+  -- mt6765 hits in REF --
+    14:#include <dt-bindings/reset/mediatek,mt6765-resets.h>
+    96:static const struct mtk_wdt_data mt6765_data = {
+    97:	.toprgu_sw_rst_num = MT6765_TOPRGU_RST_NUM,
+    522:	{ .compatible = "mediatek,mt6765-wdt", .data = &mt6765_data },
+  -- mt6765 hits in DST (should be none) --
+
+############ unified diff stat (ref -> dst) ############
+--- drivers/pmdomain/mediatek/mtk-pm-domains.c ---
+--- drivers/mailbox/mtk-cmdq-mailbox.c ---
+--- drivers/iommu/mtk_iommu.c ---
+--- drivers/mmc/host/mtk-sd.c ---
+--- drivers/watchdog/mtk_wdt.c ---
+
+############ mt6765-pm-domains.h ############
+-rwxrwxrwx 1 root root 5433 Dec 12 14:04 /mnt/e/dandelion-6.12/refs/rabbit-r1/drivers/pmdomain/mediatek/mt6765-pm-domains.h
+  /* SPDX-License-Identifier: GPL-2.0-only */
+  
+  #ifndef __MT6765_PM_DOMAINS_H
+  #define __MT6765_PM_DOMAINS_H
+  
+  #include "mtk-pm-domains.h"
+  #include <dt-bindings/power/mediatek,mt6765-power.h>
+  
+  /*
+   * MT6765 power domain support
+   */
+  
+  #define MT6765_PWR_STATUS 0x180
+  #define MT6765_PWR_STATUS_2ND 0x184
+  
+  static enum scpsys_bus_prot_block scpsys_bus_prot_blocks_mt6765[] = {
+  	BUS_PROT_BLOCK_INFRA,
+  };
+  
+  static const struct scpsys_domain_data scpsys_domain_data_mt6765[] = {
+  	[MT6765_POWER_DOMAIN_MD1] = {
+  		.name = "md1",
+  		.sta_mask = BIT(0),
+  		.ctl_offs = 0x320,
+  		.pwr_sta_offs = MT6765_PWR_STATUS,
+  		.pwr_sta2nd_offs = MT6765_PWR_STATUS_2ND,
+  		.sram_pdn_bits = GENMASK(8, 8),
+  		.sram_pdn_ack_bits = 0,
+  		/* MD_SRAM_ISO_CON and MD_EXTRA_PWR_CON */
+  		.ext_sram_iso_offs = 0x394,
+  		.ext_sram_iso_mask = BIT(0),
+  		.ext_buck_iso_offs = 0x398,
+  		.ext_buck_iso_mask = BIT(0),
+  		/*
+  		 * Off until the modem driver boots the modem, instead of being
+  		 * powered at probe and powered off again as unused. A running
+  		 * modem stays powered through system sleep: the modem driver
+  		 * keeps the domain on by marking its device as awake path.
+  		 */
+  		.caps = MTK_SCPD_MODEM_LEGACY_PWRSEQ | MTK_SCPD_EXT_SRAM_ISO |
+
+############ what pmdomain headers exist in DST ############
+Kconfig
+Makefile
+built-in.a
+mt6795-pm-domains.h
+mt8167-pm-domains.h
+mt8173-pm-domains.h
+mt8183-pm-domains.h
+mt8186-pm-domains.h
+mt8188-pm-domains.h
+mt8192-pm-domains.h
+mt8195-pm-domains.h
+mt8365-pm-domains.h
+mtk-pm-domains.c
+mtk-pm-domains.h
+mtk-pm-domains.o
+mtk-scpsys.c
+mtk-scpsys.o

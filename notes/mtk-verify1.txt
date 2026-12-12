@@ -1,0 +1,59 @@
+=== header: real code lines only (comments stripped) ===
+-- any 7.3.8-only field/cap left in code? (expect none) --
+-- the adapted caps / bp_cfg / soc data lines --
+  23:		.caps = MTK_SCPD_KEEP_DEFAULT_OFF | MTK_SCPD_ACTIVE_WAKEUP,
+  39:		.caps = MTK_SCPD_KEEP_DEFAULT_OFF,
+  42:			_BUS_PROT(BIT(18), 0x2a8, 0x2ac, 0, 0x258,
+  57:		.caps = MTK_SCPD_ALWAYS_ON,
+  100:		.caps = MTK_SCPD_ALWAYS_ON,
+  141:	.domains_data = scpsys_domain_data_mt6765,
+  142:	.num_domains = ARRAY_SIZE(scpsys_domain_data_mt6765),
+-- line count / CR check --
+  lines: 172
+  CR bytes: 0
+
+=== build the 4 affected objects ===
+--- drivers/watchdog/mtk_wdt.o ---
+  UPD     include/generated/utsrelease.h
+  CC      scripts/mod/empty.o
+  MKELF   scripts/mod/elfconfig.h
+  HOSTCC  scripts/mod/modpost.o
+  CC      scripts/mod/devicetable-offsets.s
+  HOSTCC  scripts/mod/file2alias.o
+  HOSTCC  scripts/mod/sumversion.o
+  HOSTCC  scripts/mod/symsearch.o
+  HOSTLD  scripts/mod/modpost
+  CC      kernel/bounds.s
+  CC      arch/arm64/kernel/asm-offsets.s
+  CALL    scripts/checksyscalls.sh
+  LDS     arch/arm64/kernel/vdso/vdso.lds
+  CC      arch/arm64/kernel/vdso/vgettimeofday.o
+  AS      arch/arm64/kernel/vdso/note.o
+  AS      arch/arm64/kernel/vdso/sigreturn.o
+  CC      arch/arm64/kernel/vdso/vgetrandom.o
+  AS      arch/arm64/kernel/vdso/vgetrandom-chacha.o
+  LD      arch/arm64/kernel/vdso/vdso.so.dbg
+  VDSOSYM include/generated/vdso-offsets.h
+  OBJCOPY arch/arm64/kernel/vdso/vdso.so
+  LDS     arch/arm64/kernel/vdso32/vdso.lds
+  LD32    arch/arm64/kernel/vdso32/vdso.so.raw
+  MUNGE   arch/arm64/kernel/vdso32/vdso32.so.dbg
+  OBJCOPY arch/arm64/kernel/vdso32/vdso.so
+  CC      drivers/watchdog/mtk_wdt.o
+  BUILD OK
+--- drivers/mailbox/mtk-cmdq-mailbox.o ---
+  CALL    scripts/checksyscalls.sh
+  CC [M]  drivers/mailbox/mtk-cmdq-mailbox.o
+  BUILD OK
+--- drivers/mmc/host/mtk-sd.o ---
+  CALL    scripts/checksyscalls.sh
+  CC      drivers/mmc/host/mtk-sd.o
+  BUILD OK
+--- drivers/pmdomain/mediatek/mtk-pm-domains.o ---
+  CALL    scripts/checksyscalls.sh
+  CC      drivers/pmdomain/mediatek/mtk-pm-domains.o
+  BUILD OK
+
+=== tail of any warnings/errors mentioning our files ===
+9:  141:	.domains_data = scpsys_domain_data_mt6765,
+10:  142:	.num_domains = ARRAY_SIZE(scpsys_domain_data_mt6765),

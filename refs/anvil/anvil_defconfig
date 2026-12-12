@@ -1,0 +1,26 @@
+# Anvil kernel project file. This is NOT the kernel configuration.
+#
+# The .config is assembled by build.config.anvil (PRE_DEFCONFIG_CMDS): a single
+# merge_config.sh pass over gki_defconfig + mgk.config + entry_level.config +
+# mt6765_device.config, then olddefconfig. Device config changes belong in
+# mt6765_device.config; check the result in the built .config.
+#
+# This file exists because BoardConfig.mk names it as KERNEL_DEFCONFIG and
+# scripts/gen_build_config.py parses it for the two keys below. Kernel config
+# symbols placed here are never applied.
+
+# Base build.config that gen_build_config.py copies into the generated one.
+CONFIG_BUILD_CONFIG_FILE="build.config.mtk.aarch64"
+
+# External (out-of-tree) modules, passed to build.sh as EXT_MODULES.
+#
+# mgk_64_k510_defconfig lists the whole MediaTek connectivity stack plus the GPU
+# DDK here. Anvil needs only the GPU: our connectivity drivers are in-tree under
+# drivers/misc/mediatek/connectivity/ (that is where make_vendor.sh sourced
+# wmt_drv/bt_drv_connac1x/wlan_drv_gen4m from), and building the vendor/ copies
+# as well would produce a second, conflicting set of the same modules.
+#
+# The gpu entry builds pvrsrvkm_mt6765.ko -- the one module the out-of-tree
+# mkimg.sh had to build by hand; see the mt6765 entry added to
+# vendor/mediatek/kernel_modules/gpu/Makefile.
+CONFIG_EXT_MODULES="vendor/mediatek/kernel_modules/gpu"

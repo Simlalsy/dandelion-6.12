@@ -1,0 +1,274 @@
+=== 6.12 mtk_wdt.c includes (reset bindings?) ===
+  12:#include <dt-bindings/reset/mt2712-resets.h>
+  13:#include <dt-bindings/reset/mediatek,mt6735-wdt.h>
+  14:#include <dt-bindings/reset/mediatek,mt6795-resets.h>
+  15:#include <dt-bindings/reset/mt7986-resets.h>
+  16:#include <dt-bindings/reset/mt8183-resets.h>
+  17:#include <dt-bindings/reset/mt8186-resets.h>
+  18:#include <dt-bindings/reset/mt8188-resets.h>
+  19:#include <dt-bindings/reset/mt8192-resets.h>
+  20:#include <dt-bindings/reset/mt8195-resets.h>
+  21:#include <linux/delay.h>
+  22:#include <linux/err.h>
+  23:#include <linux/init.h>
+  24:#include <linux/io.h>
+  25:#include <linux/kernel.h>
+  26:#include <linux/module.h>
+  27:#include <linux/moduleparam.h>
+  28:#include <linux/of.h>
+  29:#include <linux/platform_device.h>
+  30:#include <linux/reset-controller.h>
+  31:#include <linux/types.h>
+  32:#include <linux/watchdog.h>
+  33:#include <linux/interrupt.h>
+=== 7.3.8 mtk_wdt.c includes ===
+  12:#include <dt-bindings/reset/mt2712-resets.h>
+  13:#include <dt-bindings/reset/mediatek,mt6735-wdt.h>
+  14:#include <dt-bindings/reset/mediatek,mt6765-resets.h>
+  15:#include <dt-bindings/reset/mediatek,mt6795-resets.h>
+  16:#include <dt-bindings/reset/mt7986-resets.h>
+  17:#include <dt-bindings/reset/mt8183-resets.h>
+  18:#include <dt-bindings/reset/mt8186-resets.h>
+  19:#include <dt-bindings/reset/mt8188-resets.h>
+  20:#include <dt-bindings/reset/mt8192-resets.h>
+  21:#include <dt-bindings/reset/mt8195-resets.h>
+  22:#include <linux/delay.h>
+  23:#include <linux/err.h>
+  24:#include <linux/init.h>
+  25:#include <linux/io.h>
+  26:#include <linux/kernel.h>
+  27:#include <linux/module.h>
+  28:#include <linux/moduleparam.h>
+  29:#include <linux/of.h>
+  30:#include <linux/platform_device.h>
+  31:#include <linux/reset-controller.h>
+  32:#include <linux/types.h>
+  33:#include <linux/watchdog.h>
+  34:#include <linux/interrupt.h>
+=== 6.12 mtk_wdt.c of_match table head ===
+  544:static const struct of_device_id mtk_wdt_dt_ids[] = {
+  545-	{ .compatible = "mediatek,mt2712-wdt", .data = &mt2712_data },
+  546-	{ .compatible = "mediatek,mt6589-wdt" },
+  547-	{ .compatible = "mediatek,mt6735-wdt", .data = &mt6735_data },
+  548-	{ .compatible = "mediatek,mt6795-wdt", .data = &mt6795_data },
+  549-	{ .compatible = "mediatek,mt7986-wdt", .data = &mt7986_data },
+  550-	{ .compatible = "mediatek,mt7988-wdt", .data = &mt7988_data },
+  551-	{ .compatible = "mediatek,mt8183-wdt", .data = &mt8183_data },
+  552-	{ .compatible = "mediatek,mt8186-wdt", .data = &mt8186_data },
+=== 6.12 mtk_wdt.c of_match: first entries ===
+  static const struct of_device_id mtk_wdt_dt_ids[] = {
+  	{ .compatible = "mediatek,mt2712-wdt", .data = &mt2712_data },
+  	{ .compatible = "mediatek,mt6589-wdt" },
+  	{ .compatible = "mediatek,mt6735-wdt", .data = &mt6735_data },
+  	{ .compatible = "mediatek,mt6795-wdt", .data = &mt6795_data },
+  	{ .compatible = "mediatek,mt7986-wdt", .data = &mt7986_data },
+  	{ .compatible = "mediatek,mt7988-wdt", .data = &mt7988_data },
+  	{ .compatible = "mediatek,mt8183-wdt", .data = &mt8183_data },
+  	{ .compatible = "mediatek,mt8186-wdt", .data = &mt8186_data },
+  	{ .compatible = "mediatek,mt8188-wdt", .data = &mt8188_data },
+  	{ .compatible = "mediatek,mt8192-wdt", .data = &mt8192_data },
+  	{ .compatible = "mediatek,mt8195-wdt", .data = &mt8195_data },
+
+=== 6.12 BUS_PROT_COMPONENT enum ===
+  51:	BUS_PROT_COMPONENT_INFRA = BIT(4),
+  52:	BUS_PROT_COMPONENT_SMI = BIT(5),
+  66:		_BUS_PROT(_mask, _set, _clr, _mask, _sta, BUS_PROT_COMPONENT_##_hwip)
+  70:			  BUS_PROT_COMPONENT_##_hwip | BUS_PROT_IGNORE_CLR_ACK)
+  74:			  BUS_PROT_COMPONENT_##_hwip | BUS_PROT_REG_UPDATE)
+=== 6.12 _BUS_PROT def (56-80) ===
+  
+  #define SPM_MAX_BUS_PROT_DATA		6
+  
+  enum scpsys_bus_prot_flags {
+  	BUS_PROT_REG_UPDATE = BIT(1),
+  	BUS_PROT_IGNORE_CLR_ACK = BIT(2),
+  	BUS_PROT_INVERTED = BIT(3),
+  	BUS_PROT_COMPONENT_INFRA = BIT(4),
+  	BUS_PROT_COMPONENT_SMI = BIT(5),
+  	BUS_PROT_STA_COMPONENT_INFRA_NAO = BIT(6),
+  };
+  
+  #define _BUS_PROT(_set_clr_mask, _set, _clr, _sta_mask, _sta, _flags) {	\
+  		.bus_prot_set_clr_mask = (_set_clr_mask),	\
+  		.bus_prot_set = _set,				\
+  		.bus_prot_clr = _clr,				\
+  		.bus_prot_sta_mask = (_sta_mask),		\
+  		.bus_prot_sta = _sta,				\
+  		.flags = _flags					\
+  	}
+  
+  #define BUS_PROT_WR(_hwip, _mask, _set, _clr, _sta) \
+  		_BUS_PROT(_mask, _set, _clr, _mask, _sta, BUS_PROT_COMPONENT_##_hwip)
+  
+  #define BUS_PROT_WR_IGN(_hwip, _mask, _set, _clr, _sta) \
+  		_BUS_PROT(_mask, _set, _clr, _mask, _sta, \
+  			  BUS_PROT_COMPONENT_##_hwip | BUS_PROT_IGNORE_CLR_ACK)
+  
+  #define BUS_PROT_UPDATE(_hwip, _mask, _set, _clr, _sta) \
+  		_BUS_PROT(_mask, _set, _clr, _mask, _sta, \
+  			  BUS_PROT_COMPONENT_##_hwip | BUS_PROT_REG_UPDATE)
+  
+  #define BUS_PROT_INFRA_UPDATE_TOPAXI(_mask)			\
+  		BUS_PROT_UPDATE(INFRA, _mask,			\
+  				INFRA_TOPAXI_PROTECTEN,		\
+  				INFRA_TOPAXI_PROTECTEN,		\
+  				INFRA_TOPAXI_PROTECTSTA1)
+=== 7.3.8 _BUS_PROT def (85-115) ===
+  		.bus_prot_set = _set,					\
+  		.bus_prot_clr = _clr,					\
+  		.bus_prot_sta_mask = (_sta_mask),			\
+  		.bus_prot_sta = _sta,					\
+  		.flags = _flags						\
+  	}
+  
+  #define _BUS_PROT(_hwip, _set_clr_mask, _set, _clr, _sta_mask,		\
+  		  _sta, _flags)						\
+  	_BUS_PROT_STA(_hwip, _hwip, _set_clr_mask, _set, _clr,		\
+  		      _sta_mask, _sta, _flags)
+  
+  #define BUS_PROT_WR(_hwip, _mask, _set, _clr, _sta)			\
+  		_BUS_PROT(_hwip, _mask, _set, _clr,  _mask, _sta, 0)
+  
+  #define BUS_PROT_WR_IGN(_hwip, _mask, _set, _clr, _sta)		\
+  		_BUS_PROT(_hwip, _mask, _set, _clr, _mask, _sta,	\
+  			  BUS_PROT_IGNORE_CLR_ACK)
+  
+  #define BUS_PROT_UPDATE(_hwip, _mask, _set, _clr, _sta)			\
+  		_BUS_PROT(_hwip, _mask, _set, _clr, _mask, _sta,	\
+  			  BUS_PROT_REG_UPDATE)
+  
+  #define BUS_PROT_WR_IGN_SUBCLK(_hwip, _mask, _set, _clr, _sta)		\
+  		_BUS_PROT(_hwip, _mask, _set, _clr, _mask, _sta,	\
+  			  BUS_PROT_IGNORE_CLR_ACK | BUS_PROT_IGNORE_SUBCLK)
+  
+  #define BUS_PROT_INFRA_UPDATE_TOPAXI(_mask)			\
+  		BUS_PROT_UPDATE(INFRA, _mask,			\
+  				INFRA_TOPAXI_PROTECTEN,		\
+  				INFRA_TOPAXI_PROTECTEN,		\
+
+=== 6.12 iommu: flags / single_domain / INV_SEL ===
+  47:#define REG_MMU_INV_SEL_GEN1			0x038
+  124:#define HAS_4GB_MODE			BIT(0)
+  128:#define RESET_AXI			BIT(3)
+  132:#define WR_THROT_EN			BIT(7)
+  139:#define MTK_IOMMU_TYPE_MM		(0x0 << 13)
+  343:static const struct mtk_iommu_iova_region single_domain[] = {
+  1532:	.inv_sel_reg  = REG_MMU_INV_SEL_GEN1,
+  1557:	.inv_sel_reg  = REG_MMU_INV_SEL_GEN1,
+  1568:	.inv_sel_reg  = REG_MMU_INV_SEL_GEN1,
+  1581:	.inv_sel_reg  = REG_MMU_INV_SEL_GEN1,
+  1592:	.inv_sel_reg  = REG_MMU_INV_SEL_GEN1,
+  1780:	.inv_sel_reg	= REG_MMU_INV_SEL_GEN1,
+=== 6.12 iommu: where inv_sel / WR_THROT handled in probe ===
+  128:#define RESET_AXI			BIT(3)
+  132:#define WR_THROT_EN			BIT(7)
+  199:	u32			inv_sel_reg;
+  383:	writel_relaxed(F_INVLD_EN1 | F_INVLD_EN0, base + data->plat_data->inv_sel_reg);
+  429:			       base + data->plat_data->inv_sel_reg);
+  1070:	if (MTK_IOMMU_HAS_FLAG(data->plat_data, WR_THROT_EN)) {
+  1077:	if (MTK_IOMMU_HAS_FLAG(data->plat_data, RESET_AXI)) {
+  1532:	.inv_sel_reg  = REG_MMU_INV_SEL_GEN1,
+  1542:	.flags         = HAS_SUB_COMM_2BITS | OUT_ORDER_WR_EN | WR_THROT_EN |
+  1544:	.inv_sel_reg   = REG_MMU_INV_SEL_GEN2,
+  1554:	.flags	      = HAS_4GB_MODE | HAS_BCLK | RESET_AXI |
+  1557:	.inv_sel_reg  = REG_MMU_INV_SEL_GEN1,
+  1567:	.flags        = RESET_AXI | HAS_LEGACY_IVRP_PADDR | MTK_IOMMU_TYPE_MM,
+  1568:	.inv_sel_reg  = REG_MMU_INV_SEL_GEN1,
+  1578:	.flags	      = HAS_4GB_MODE | HAS_BCLK | RESET_AXI |
+  1581:	.inv_sel_reg  = REG_MMU_INV_SEL_GEN1,
+  1591:	.flags        = RESET_AXI | MTK_IOMMU_TYPE_MM,
+  1592:	.inv_sel_reg  = REG_MMU_INV_SEL_GEN1,
+  1615:			  WR_THROT_EN | IOVA_34_EN | MTK_IOMMU_TYPE_MM | PGTABLE_PA_35_EN,
+  1619:	.inv_sel_reg    = REG_MMU_INV_SEL_GEN2,
+  1629:	.flags            = WR_THROT_EN | DCM_DISABLE | STD_AXI_MODE | PM_CLK_AO |
+  1632:	.inv_sel_reg      = REG_MMU_INV_SEL_GEN2,
+  1656:			  WR_THROT_EN | IOVA_34_EN | SHARE_PGTABLE |
+  1659:	.inv_sel_reg    = REG_MMU_INV_SEL_GEN2,
+  1673:			  WR_THROT_EN | IOVA_34_EN | SHARE_PGTABLE |
+  1676:	.inv_sel_reg    = REG_MMU_INV_SEL_GEN2,
+  1702:			  WR_THROT_EN | IOVA_34_EN | MTK_IOMMU_TYPE_MM,
+  1703:	.inv_sel_reg    = REG_MMU_INV_SEL_GEN2,
+  1715:	.flags            = WR_THROT_EN | DCM_DISABLE | STD_AXI_MODE | PM_CLK_AO |
+  1718:	.inv_sel_reg      = REG_MMU_INV_SEL_GEN2,
+  1746:			  WR_THROT_EN | IOVA_34_EN | SHARE_PGTABLE | MTK_IOMMU_TYPE_MM,
+  1748:	.inv_sel_reg    = REG_MMU_INV_SEL_GEN2,
+  1761:			  WR_THROT_EN | IOVA_34_EN | SHARE_PGTABLE | MTK_IOMMU_TYPE_MM,
+  1763:	.inv_sel_reg    = REG_MMU_INV_SEL_GEN2,
+  1779:	.flags		= RESET_AXI | INT_ID_PORT_WIDTH_6,
+  1780:	.inv_sel_reg	= REG_MMU_INV_SEL_GEN1,
+=== 7.3.8 iommu: same ===
+  141:#define RESET_AXI			BIT(3)
+  145:#define WR_THROT_EN			BIT(7)
+  217:	u32			inv_sel_reg;
+  412:	writel_relaxed(F_INVLD_EN1 | F_INVLD_EN0, base + data->plat_data->inv_sel_reg);
+  458:			       base + data->plat_data->inv_sel_reg);
+  1236:	if (MTK_IOMMU_HAS_FLAG(data->plat_data, WR_THROT_EN)) {
+  1246:	if (MTK_IOMMU_HAS_FLAG(data->plat_data, RESET_AXI)) {
+  1704:	.flags         = MTK_IOMMU_TYPE_MM | RESET_AXI | WR_THROT_EN,
+  1705:	.inv_sel_reg   = REG_MMU_INV_SEL_GEN1,
+  1718:	.inv_sel_reg  = REG_MMU_INV_SEL_GEN1,
+  1728:	.flags         = HAS_SUB_COMM_2BITS | OUT_ORDER_WR_EN | WR_THROT_EN |
+  1730:	.inv_sel_reg   = REG_MMU_INV_SEL_GEN2,
+  1740:	.flags	      = HAS_4GB_MODE | HAS_BCLK | RESET_AXI |
+  1743:	.inv_sel_reg  = REG_MMU_INV_SEL_GEN1,
+  1765:			WR_THROT_EN | IOVA_34_EN | SHARE_PGTABLE | MTK_IOMMU_TYPE_MM,
+  1766:	.inv_sel_reg  = REG_MMU_INV_SEL_GEN2,
+  1778:	.flags        = RESET_AXI | HAS_LEGACY_IVRP_PADDR | MTK_IOMMU_TYPE_MM,
+  1779:	.inv_sel_reg  = REG_MMU_INV_SEL_GEN1,
+  1789:	.flags	      = HAS_4GB_MODE | HAS_BCLK | RESET_AXI |
+  1792:	.inv_sel_reg  = REG_MMU_INV_SEL_GEN1,
+  1802:	.flags        = RESET_AXI | MTK_IOMMU_TYPE_MM,
+  1803:	.inv_sel_reg  = REG_MMU_INV_SEL_GEN1,
+  1826:			  WR_THROT_EN | IOVA_34_EN | MTK_IOMMU_TYPE_MM | PGTABLE_PA_35_EN,
+  1830:	.inv_sel_reg    = REG_MMU_INV_SEL_GEN2,
+  1840:	.flags            = WR_THROT_EN | DCM_DISABLE | STD_AXI_MODE | PM_CLK_AO |
+  1843:	.inv_sel_reg      = REG_MMU_INV_SEL_GEN2,
+  1867:			  WR_THROT_EN | IOVA_34_EN | SHARE_PGTABLE |
+  1870:	.inv_sel_reg    = REG_MMU_INV_SEL_GEN2,
+  1884:			  WR_THROT_EN | IOVA_34_EN | SHARE_PGTABLE |
+  1887:	.inv_sel_reg    = REG_MMU_INV_SEL_GEN2,
+  1911:	.inv_sel_reg    = REG_MMU_INV_SEL_GEN2,
+  1922:	.flags		= WR_THROT_EN | DCM_DISABLE | MTK_IOMMU_TYPE_INFRA |
+  1927:	.inv_sel_reg	= REG_MMU_INV_SEL_GEN2,
+  1945:			  WR_THROT_EN | IOVA_34_EN | MTK_IOMMU_TYPE_MM |
+  1948:	.inv_sel_reg	= REG_MMU_INV_SEL_GEN2,
+  1962:			  WR_THROT_EN | IOVA_34_EN | MTK_IOMMU_TYPE_MM,
+  1963:	.inv_sel_reg    = REG_MMU_INV_SEL_GEN2,
+  1975:	.flags            = WR_THROT_EN | DCM_DISABLE | STD_AXI_MODE | PM_CLK_AO |
+  1978:	.inv_sel_reg      = REG_MMU_INV_SEL_GEN2,
+  2006:			  WR_THROT_EN | IOVA_34_EN | SHARE_PGTABLE | MTK_IOMMU_TYPE_MM,
+  2008:	.inv_sel_reg    = REG_MMU_INV_SEL_GEN2,
+  2021:			  WR_THROT_EN | IOVA_34_EN | SHARE_PGTABLE | MTK_IOMMU_TYPE_MM,
+  2023:	.inv_sel_reg    = REG_MMU_INV_SEL_GEN2,
+  2039:	.flags		= RESET_AXI | INT_ID_PORT_WIDTH_6,
+  2040:	.inv_sel_reg	= REG_MMU_INV_SEL_GEN1,
+=== 6.12 iommu probe tail: mt8195_data block for comparison ===
+  static const struct mtk_iommu_plat_data mt8365_data = {
+  	.m4u_plat	= M4U_MT8365,
+  	.flags		= RESET_AXI | INT_ID_PORT_WIDTH_6,
+  	.inv_sel_reg	= REG_MMU_INV_SEL_GEN1,
+  	.banks_num	= 1,
+  	.banks_enable	= {true},
+  	.iova_region	= single_domain,
+  	.iova_region_nr	= ARRAY_SIZE(single_domain),
+  	.larbid_remap	= {{0}, {1}, {2}, {3}, {4}, {5}}, /* Linear mapping. */
+  };
+=== 6.12 iommu of_match tail ===
+  static const struct of_device_id mtk_iommu_of_ids[] = {
+  	{ .compatible = "mediatek,mt2712-m4u", .data = &mt2712_data},
+  	{ .compatible = "mediatek,mt6779-m4u", .data = &mt6779_data},
+  	{ .compatible = "mediatek,mt6795-m4u", .data = &mt6795_data},
+  	{ .compatible = "mediatek,mt8167-m4u", .data = &mt8167_data},
+  	{ .compatible = "mediatek,mt8173-m4u", .data = &mt8173_data},
+  	{ .compatible = "mediatek,mt8183-m4u", .data = &mt8183_data},
+  	{ .compatible = "mediatek,mt8186-iommu-mm",    .data = &mt8186_data_mm}, /* mm: m4u */
+  	{ .compatible = "mediatek,mt8188-iommu-infra", .data = &mt8188_data_infra},
+  	{ .compatible = "mediatek,mt8188-iommu-vdo",   .data = &mt8188_data_vdo},
+  	{ .compatible = "mediatek,mt8188-iommu-vpp",   .data = &mt8188_data_vpp},
+  	{ .compatible = "mediatek,mt8192-m4u", .data = &mt8192_data},
+  	{ .compatible = "mediatek,mt8195-iommu-infra", .data = &mt8195_data_infra},
+  	{ .compatible = "mediatek,mt8195-iommu-vdo",   .data = &mt8195_data_vdo},
+  	{ .compatible = "mediatek,mt8195-iommu-vpp",   .data = &mt8195_data_vpp},
+  	{ .compatible = "mediatek,mt8365-m4u", .data = &mt8365_data},
+  	{}
+  };

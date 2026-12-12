@@ -1,0 +1,2 @@
+﻿pinctrl-mt6765.c  (1106 lines)
+pinctrl-mtk-mt6765.h  (1820 lines)

@@ -1,0 +1,37 @@
+=== line endings of ref mt6765-pm-domains.h ===
+/mnt/e/dandelion-6.12/refs/rabbit-r1/drivers/pmdomain/mediatek/mt6765-pm-domains.h: C source, ASCII text, with CRLF line terminators
+=== CR count ===
+CR bytes: 175
+=== first 3 lines with cat -A ===
+/* SPDX-License-Identifier: GPL-2.0-only */^M$
+^M$
+#ifndef __MT6765_PM_DOMAINS_H^M$
+=== the caps lines with cat -A ===
+40:^I^I.caps = MTK_SCPD_MODEM_LEGACY_PWRSEQ | MTK_SCPD_EXT_SRAM_ISO |^M$
+41-^I^I^IMTK_SCPD_KEEP_DEFAULT_OFF | MTK_SCPD_ACTIVE_WAKEUP,^M$
+=== the ext_sram_iso lines with cat -A ===
+30:^I^I.ext_sram_iso_offs = 0x394,^M$
+31:^I^I.ext_sram_iso_mask = BIT(0),^M$
+
+=== current state of dst header (was partially written) ===
+11: *  - no .ext_sram_iso_offs/.ext_sram_iso_mask (fields absent in 6.12);
+13: *  - no MTK_SCPD_MODEM_LEGACY_PWRSEQ / MTK_SCPD_EXT_SRAM_ISO caps
+14: *  - no per-SoC .bus_prot_blocks list; the bus-prot component is carried
+=== git status of the tree ===
+ M arch/arm64/boot/dts/mediatek/Makefile
+ M arch/arm64/boot/dts/mediatek/mt6357.dtsi
+ M drivers/mailbox/mtk-cmdq-mailbox.c
+ M drivers/mmc/host/mtk-sd.c
+ M drivers/pmdomain/mediatek/mtk-pm-domains.c
+ M drivers/watchdog/mtk_wdt.c
+ M include/dt-bindings/clock/mt6765-clk.h
+ M include/dt-bindings/iio/adc/mediatek,mt6357-auxadc.h
+ M include/dt-bindings/pinctrl/mt65xx.h
+?? arch/arm64/boot/dts/mediatek/mt6765-nokia-roo.dts
+?? arch/arm64/boot/dts/mediatek/mt6765.dtsi
+?? drivers/pmdomain/mediatek/mt6765-pm-domains.h
+?? include/dt-bindings/gce/mediatek,mt6765-gce.h
+?? include/dt-bindings/memory/mt6765-larb-port.h
+?? include/dt-bindings/pinctrl/mediatek,mt6765-pinfunc.h
+?? include/dt-bindings/power/mediatek,mt6765-power.h
+?? include/dt-bindings/reset/mediatek,mt6765-resets.h

@@ -1,0 +1,57 @@
+=== saving .config before clean ===
+  saved to /tmp/ack-612.config.bak
+  config lines: 11256
+
+=== make clean ===
+  CLEAN   arch/arm64/boot
+  CLEAN   arch/arm64/crypto
+  CLEAN   arch/arm64/kernel/pi
+  CLEAN   arch/arm64/kernel/vdso
+  CLEAN   arch/arm64/kernel/vdso32
+  CLEAN   arch/arm64/kernel
+  CLEAN   arch/arm64/kvm/hyp/nvhe
+  CLEAN   arch/arm64/kvm
+  CLEAN   certs
+  CLEAN   drivers/firmware/efi/libstub
+  CLEAN   drivers/scsi
+  CLEAN   drivers/tty/vt
+  CLEAN   drivers/video/logo
+  CLEAN   init
+  CLEAN   kernel
+  CLEAN   lib
+  CLEAN   usr
+  CLEAN   .
+  CLEAN   vmlinux.symvers modules.builtin modules.builtin.modinfo .vmlinux.export.c
+  clean rc=0
+  Image present after clean? no (good)
+
+=== full rebuild: make ARCH=arm64 LLVM=1 -j16 Image dtbs ===
+  SYSHDR  arch/arm64/include/generated/uapi/asm/unistd_64.h
+  HOSTCC  arch/arm64/tools/gen-hyprel
+  HOSTCC  scripts/basic/fixdep
+  SYSTBL  arch/arm64/include/generated/asm/syscall_table_64.h
+  SYSTBL  arch/arm64/include/generated/asm/syscall_table_32.h
+  SYSHDR  arch/arm64/include/generated/asm/unistd_32.h
+  SYSHDR  arch/arm64/include/generated/asm/unistd_compat_32.h
+/bin/sh: 1: ./scripts/basic/fixdep: Permission denied
+make[2]: *** [scripts/Makefile.host:116: arch/arm64/tools/gen-hyprel] Error 126
+make[2]: *** Deleting file 'arch/arm64/tools/gen-hyprel'
+make[1]: *** [arch/arm64/Makefile:220: archscripts] Error 2
+make[1]: *** Waiting for unfinished jobs....
+make: *** [Makefile:242: __sub-make] Error 2
+Command exited with non-zero status 2
+elapsed 0:01.00
+
+rc=2
+RESULT: FAIL (clean build)
+37:make[2]: *** [scripts/Makefile.host:116: arch/arm64/tools/gen-hyprel] Error 126
+39:make[1]: *** [arch/arm64/Makefile:220: archscripts] Error 2
+41:make: *** [Makefile:242: __sub-make] Error 2
+
+=== artifacts ===
+
+=== warnings from the 5 ported drivers (expect none) ===
+(end of driver-warning scan)
+
+=== any warning at all in the whole build? ===
+  warning lines: 0

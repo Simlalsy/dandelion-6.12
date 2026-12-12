@@ -1,0 +1,145 @@
+=== 6.12: str_write_read present? ===
+  ABSENT in 6.12
+=== 7.3.8: str_write_read def ===
+  546:					    layer, str_write_read(write));
+  619:			layer, str_write_read(write));
+
+=== 6.12: mtk_iommu_map signature ===
+  798:static int mtk_iommu_map(struct iommu_domain *domain, unsigned long iova,
+  799-			 phys_addr_t paddr, size_t pgsize, size_t pgcount,
+  800-			 int prot, gfp_t gfp, size_t *mapped)
+  801-{
+  802-	struct mtk_iommu_domain *dom = to_mtk_domain(domain);
+  803-
+  804-	/* The "4GB mode" M4U physically can not use the lower remap of Dram. */
+  805-	if (dom->bank->parent_data->enable_4GB)
+  806-		paddr |= BIT_ULL(32);
+=== 6.12: domain->geometry / aperture used anywhere? ===
+  685:	dom->domain.geometry.aperture_start = region->iova_base;
+  686:	dom->domain.geometry.aperture_end = region->iova_base + region->size - 1;
+  687:	dom->domain.geometry.force_aperture = true;
+=== 7.3.8: geometry in mtk_iommu_map only? ===
+  790:	dom->domain.geometry.aperture_start = region->iova_base;
+  791:	dom->domain.geometry.aperture_end = region->iova_base + region->size - 1;
+  792:	dom->domain.geometry.force_aperture = true;
+  917:		u64 iova_limit = domain->geometry.aperture_end + 1;
+  923:		if (iova < domain->geometry.aperture_start || iova >= iova_limit ||
+
+=== 6.12: domain alloc oas assignment ===
+  649:		dom->cfg = share_dom->cfg;
+  650-		dom->domain.pgsize_bitmap = share_dom->cfg.pgsize_bitmap;
+  651-		goto update_iova_region;
+  652-	}
+  653-
+  654:	dom->cfg = (struct io_pgtable_cfg) {
+  655-		.quirks = IO_PGTABLE_QUIRK_ARM_NS |
+  656-			IO_PGTABLE_QUIRK_NO_PERMS |
+  657-			IO_PGTABLE_QUIRK_ARM_MTK_EXT,
+  658-		.pgsize_bitmap = mtk_iommu_ops.pgsize_bitmap,
+  659-		.ias = MTK_IOMMU_HAS_FLAG(data->plat_data, IOVA_34_EN) ? 34 : 32,
+  660-		.iommu_dev = data->dev,
+  661-	};
+  662-
+  663-	if (MTK_IOMMU_HAS_FLAG(data->plat_data, PGTABLE_PA_35_EN))
+  664-		dom->cfg.quirks |= IO_PGTABLE_QUIRK_ARM_MTK_TTBR_EXT;
+  665-
+  666-	if (MTK_IOMMU_HAS_FLAG(data->plat_data, HAS_4GB_MODE))
+  667:		dom->cfg.oas = data->enable_4GB ? 33 : 32;
+  668-	else
+  669:		dom->cfg.oas = 35;
+  670-
+  671-	dom->iop = alloc_io_pgtable_ops(ARM_V7S, &dom->cfg, data);
+  672-	if (!dom->iop) {
+  673-		dev_err(data->dev, "Failed to alloc io pgtable\n");
+  674-		return -ENOMEM;
+  675-	}
+  676-
+  677-	/* Update our support page sizes bitmap */
+  678-	dom->domain.pgsize_bitmap = dom->cfg.pgsize_bitmap;
+  679-
+  680-	data->share_dom = dom;
+  681-
+
+=== 6.12: mtk_iommu_resume (1450-1500) ===
+ 1470  	clk_disable_unprepare(data->bclk);
+ 1471  	return 0;
+ 1472  }
+ 1473  
+ 1474  static int __maybe_unused mtk_iommu_runtime_resume(struct device *dev)
+ 1475  {
+ 1476  	struct mtk_iommu_data *data = dev_get_drvdata(dev);
+ 1477  	struct mtk_iommu_suspend_reg *reg = &data->reg;
+ 1478  	struct mtk_iommu_domain *m4u_dom;
+ 1479  	void __iomem *base;
+ 1480  	int ret, i = 0;
+ 1481  
+ 1482  	ret = clk_prepare_enable(data->bclk);
+ 1483  	if (ret) {
+ 1484  		dev_err(data->dev, "Failed to enable clk(%d) in resume\n", ret);
+ 1485  		return ret;
+ 1486  	}
+ 1487  
+ 1488  	/*
+ 1489  	 * Uppon first resume, only enable the clk and return, since the values of the
+ 1490  	 * registers are not yet set.
+ 1491  	 */
+ 1492  	if (!reg->wr_len_ctrl)
+ 1493  		return 0;
+ 1494  
+ 1495  	base = data->bank[i].base;
+ 1496  	writel_relaxed(reg->wr_len_ctrl, base + REG_MMU_WR_LEN_CTRL);
+ 1497  	writel_relaxed(reg->misc_ctrl, base + REG_MMU_MISC_CTRL);
+ 1498  	writel_relaxed(reg->dcm_dis, base + REG_MMU_DCM_DIS);
+ 1499  	writel_relaxed(reg->ctrl_reg, base + REG_MMU_CTRL_REG);
+ 1500  	writel_relaxed(reg->vld_pa_rng, base + REG_MMU_VLD_PA_RNG);
+ 1501  	do {
+ 1502  		m4u_dom = data->bank[i].m4u_dom;
+ 1503  		if (!data->plat_data->banks_enable[i] || !m4u_dom)
+ 1504  			continue;
+ 1505  		base = data->bank[i].base;
+
+=== 6.12: REG_MMU_PT_BASE_ADDR + arm_v7s_cfg.ttbr ===
+  37:#define REG_MMU_PT_BASE_ADDR			0x000
+  755:		writel(dom->cfg.arm_v7s_cfg.ttbr, bank->base + REG_MMU_PT_BASE_ADDR);
+  1116:		writel_relaxed(0, bankx->base + REG_MMU_PT_BASE_ADDR);
+  1509:		writel(m4u_dom->cfg.arm_v7s_cfg.ttbr, base + REG_MMU_PT_BASE_ADDR);
+
+=== 6.12: F_MMU_INT_ID_LARB_ID / PORT_ID ===
+  113:#define F_MMU_INT_ID_LARB_ID(a)			(((a) >> 7) & 0x7)
+  114:#define F_MMU_INT_ID_PORT_ID(a)			(((a) >> 2) & 0x1f)
+  116:#define F_MMU_INT_ID_LARB_ID_WID_6(a)		(((a) >> 8) & 0x7)
+  117:#define F_MMU_INT_ID_PORT_ID_WID_6(a)		(((a) >> 2) & 0x3f)
+
+=== 6.12: bank_data struct ===
+  struct mtk_iommu_bank_data {
+  	void __iomem			*base;
+  	int				irq;
+  	u8				id;
+  	struct device			*parent_dev;
+  	struct mtk_iommu_data		*parent_data;
+  	spinlock_t			tlb_lock; /* lock for tlb range flush */
+  	struct mtk_iommu_domain		*m4u_dom; /* Each bank has a domain */
+  };
+
+=== 6.12: is there already a 'static void' style config fn + where hw_init is ===
+ 1030  		.iotlb_sync	= mtk_iommu_iotlb_sync,
+ 1031  		.iotlb_sync_map	= mtk_iommu_sync_map,
+ 1032  		.iova_to_phys	= mtk_iommu_iova_to_phys,
+ 1033  		.free		= mtk_iommu_domain_free,
+ 1034  	}
+ 1035  };
+ 1036  
+ 1037  static int mtk_iommu_hw_init(const struct mtk_iommu_data *data, unsigned int bankid)
+ 1038  {
+ 1039  	const struct mtk_iommu_bank_data *bankx = &data->bank[bankid];
+ 1040  	const struct mtk_iommu_bank_data *bank0 = &data->bank[0];
+ 1041  	u32 regval;
+ 1042  
+ 1043  	/*
+ 1044  	 * Global control settings are in bank0. May re-init these global registers
+ 1045  	 * since no sure if there is bank0 consumers.
+ 1046  	 */
+ 1047  	if (MTK_IOMMU_HAS_FLAG(data->plat_data, TF_PORT_TO_ADDR_MT8173)) {
+ 1048  		regval = F_MMU_PREFETCH_RT_REPLACE_MOD |
+ 1049  			 F_MMU_TF_PROT_TO_PROGRAM_ADDR_MT8173;
+ 1050  	} else {

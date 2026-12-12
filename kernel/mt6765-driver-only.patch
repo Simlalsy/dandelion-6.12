@@ -1,0 +1,571 @@
+diff --git a/drivers/iommu/mtk_iommu.c b/drivers/iommu/mtk_iommu.c
+index 8cf3d2005..39ecf3db7 100644
+--- a/drivers/iommu/mtk_iommu.c
++++ b/drivers/iommu/mtk_iommu.c
+@@ -48,6 +48,9 @@
+ #define F_INVLD_EN0				BIT(0)
+ #define F_INVLD_EN1				BIT(1)
+ 
++#define REG_MMU_DUMMY_MT6765			0x044
++#define F_MMU_IDLE_ENABLE_MT6765			BIT(0)
++
+ #define REG_MMU_MISC_CTRL			0x048
+ #define F_MMU_IN_ORDER_WR_EN_MASK		(BIT(1) | BIT(17))
+ #define F_MMU_STANDARD_AXI_MODE_MASK		(BIT(3) | BIT(19))
+@@ -57,6 +60,11 @@
+ 
+ #define REG_MMU_WR_LEN_CTRL			0x054
+ #define F_MMU_WR_THROT_DIS_MASK			(BIT(5) | BIT(21))
++#define F_MMU_WR_THROT_DIS_MASK_MT6765		GENMASK(11, 10)
++
++#define REG_MMU_COHERENCE_EN_MT6765		0x080
++#define REG_MMU_IN_ORDER_WR_EN_MT6765		0x084
++#define REG_MMU_TABLE_WALK_DIS_MT6765		0x088
+ 
+ #define REG_MMU_CTRL_REG			0x110
+ #define F_MMU_TF_PROT_TO_PROGRAM_ADDR		(2 << 4)
+@@ -89,6 +97,10 @@
+ 
+ #define REG_MMU_CPE_DONE			0x12C
+ 
++#define REG_MMU_L2_FAULT_ST_MT6765		0x130
++#define F_L2_TABLE_WALK_FAULT_MT6765		BIT(1)
++#define REG_MMU_TBWALK_FAULT_VA_MT6765		0x138
++
+ #define REG_MMU_FAULT_ST1			0x134
+ #define F_REG_MMU0_FAULT_MASK			GENMASK(6, 0)
+ #define F_REG_MMU1_FAULT_MASK			GENMASK(13, 7)
+@@ -164,6 +176,7 @@
+ 
+ enum mtk_iommu_plat {
+ 	M4U_MT2712,
++	M4U_MT6765,
+ 	M4U_MT6779,
+ 	M4U_MT6795,
+ 	M4U_MT8167,
+@@ -452,6 +465,86 @@ static void mtk_iommu_tlb_flush_range_sync(unsigned long iova, size_t size,
+ 	}
+ }
+ 
++/*
++ * MT6765 reports faults differently from the older M4Us: both MMU slaves carry
++ * a 7-bit status field in REG_MMU_FAULT_ST1, FIFO/other non-translation faults
++ * have no VA/PA registers, and there is an L2 table-walk fault status on top.
++ * The generic ISR only looks at slave 0/1 as a pair, so give MT6765 its own.
++ */
++static irqreturn_t mt6765_iommu_isr(struct mtk_iommu_bank_data *bank)
++{
++	struct mtk_iommu_data *data = bank->parent_data;
++	struct mtk_iommu_domain *dom = bank->m4u_dom;
++	void __iomem *base = bank->base;
++	u32 va[2] = {}, pa[2] = {}, id[2] = {};
++	u32 main, l2, walk = 0, regval, state;
++	unsigned int i, larb, port;
++	bool layer, write;
++
++	l2 = readl_relaxed(base + REG_MMU_L2_FAULT_ST_MT6765);
++	main = readl_relaxed(base + REG_MMU_FAULT_ST1);
++	if (!main && !l2)
++		return IRQ_NONE;
++
++	if (l2 & F_L2_TABLE_WALK_FAULT_MT6765)
++		walk = readl_relaxed(base + REG_MMU_TBWALK_FAULT_VA_MT6765);
++
++	/* Capture both slaves before the global clear or a client callback. */
++	for (i = 0; i < ARRAY_SIZE(va); i++) {
++		if (!(main & BIT(i * 7)))
++			continue;
++		va[i] = readl_relaxed(base + REG_MMU0_FAULT_VA + i * 8);
++		pa[i] = readl_relaxed(base + REG_MMU0_INVLD_PA + i * 8);
++		id[i] = readl_relaxed(base + REG_MMU0_INT_ID + i * 4);
++	}
++
++	/* A fault arriving during reporting must remain pending for the next IRQ. */
++	regval = readl_relaxed(base + REG_MMU_INT_CONTROL0);
++	writel_relaxed(regval | F_INT_CLR_BIT, base + REG_MMU_INT_CONTROL0);
++	/* Complete the posted clear before callbacks can trigger more DMA. */
++	readl(base + REG_MMU_INT_CONTROL0);
++
++	if (l2 & F_L2_TABLE_WALK_FAULT_MT6765)
++		dev_err_ratelimited(bank->parent_dev,
++				    "L2 fault status=0x%x table-walk VA register=0x%x\n",
++				    l2, walk);
++	else if (l2)
++		dev_err_ratelimited(bank->parent_dev, "L2 fault status=0x%x\n", l2);
++
++	for (i = 0; i < ARRAY_SIZE(va); i++) {
++		state = (main >> (i * 7)) & F_REG_MMU0_FAULT_MASK;
++		/* FIFO and other main faults do not identify a translation request. */
++		regval = state & ~BIT(0);
++		if (regval)
++			dev_err_ratelimited(bank->parent_dev,
++					    "MMU%u non-translation fault status=0x%x\n",
++					    i, regval);
++		if (!(state & BIT(0)))
++			continue;
++
++		layer = va[i] & F_MMU_FAULT_VA_LAYER_BIT;
++		write = va[i] & F_MMU_FAULT_VA_WRITE_BIT;
++		va[i] &= F_MMU_INVAL_VA_31_12_MASK;
++		larb = F_MMU_INT_ID_LARB_ID(id[i]);
++		port = F_MMU_INT_ID_PORT_ID(id[i]);
++
++		if (!dom || report_iommu_fault(&dom->domain, bank->parent_dev, va[i],
++					       write ? IOMMU_FAULT_WRITE : IOMMU_FAULT_READ))
++			dev_err_ratelimited(bank->parent_dev,
++					    "fault type=0x%x iova=0x%llx pa=0x%llx master=0x%x(larb=%d port=%d) layer=%d %s\n",
++					    main, (u64)va[i], (u64)pa[i], id[i], larb, port,
++					    layer, write ? "write" : "read");
++	}
++
++	state = main & ~(F_REG_MMU0_FAULT_MASK | F_REG_MMU1_FAULT_MASK);
++	if (state)
++		dev_err_ratelimited(bank->parent_dev, "Unexpected main fault status=0x%x\n",
++				    state);
++
++	mtk_iommu_tlb_flush_all(data);
++	return IRQ_HANDLED;
++}
++
+ static irqreturn_t mtk_iommu_isr(int irq, void *dev_id)
+ {
+ 	struct mtk_iommu_bank_data *bank = dev_id;
+@@ -464,6 +557,9 @@ static irqreturn_t mtk_iommu_isr(int irq, void *dev_id)
+ 	u64 fault_iova, fault_pa;
+ 	bool layer, write;
+ 
++	if (plat_data->m4u_plat == M4U_MT6765)
++		return mt6765_iommu_isr(bank);
++
+ 	/* Read error info from registers */
+ 	int_state = readl_relaxed(base + REG_MMU_FAULT_ST1);
+ 	if (int_state & F_REG_MMU0_FAULT_MASK) {
+@@ -665,6 +761,8 @@ static int mtk_iommu_domain_finalise(struct mtk_iommu_domain *dom,
+ 
+ 	if (MTK_IOMMU_HAS_FLAG(data->plat_data, HAS_4GB_MODE))
+ 		dom->cfg.oas = data->enable_4GB ? 33 : 32;
++	else if (data->plat_data->m4u_plat == M4U_MT6765)
++		dom->cfg.oas = 34;
+ 	else
+ 		dom->cfg.oas = 35;
+ 
+@@ -746,6 +844,11 @@ static int mtk_iommu_attach_device(struct iommu_domain *domain,
+ 			goto err_unlock;
+ 		}
+ 
++		/* Establish the root before enabling the native table walker. */
++		if (data->plat_data->m4u_plat == M4U_MT6765)
++			writel(dom->cfg.arm_v7s_cfg.ttbr,
++			       bank->base + REG_MMU_PT_BASE_ADDR);
++
+ 		ret = mtk_iommu_hw_init(data, bankid);
+ 		if (ret) {
+ 			pm_runtime_put(m4udev);
+@@ -753,6 +856,8 @@ static int mtk_iommu_attach_device(struct iommu_domain *domain,
+ 		}
+ 		bank->m4u_dom = dom;
+ 		writel(dom->cfg.arm_v7s_cfg.ttbr, bank->base + REG_MMU_PT_BASE_ADDR);
++		if (data->plat_data->m4u_plat == M4U_MT6765)
++			mtk_iommu_tlb_flush_all(data);
+ 
+ 		pm_runtime_put(m4udev);
+ 	}
+@@ -801,6 +906,19 @@ static int mtk_iommu_map(struct iommu_domain *domain, unsigned long iova,
+ {
+ 	struct mtk_iommu_domain *dom = to_mtk_domain(domain);
+ 
++	if (dom->bank->parent_data->plat_data->m4u_plat == M4U_MT6765) {
++		u64 iova_limit = domain->geometry.aperture_end + 1;
++		u64 pa_limit = BIT_ULL(dom->cfg.oas);
++
++		if (!pgsize || !pgcount)
++			return -EINVAL;
++		/* Validate the whole batch without overflowing its byte count. */
++		if (iova < domain->geometry.aperture_start || iova >= iova_limit ||
++		    paddr >= pa_limit || pgcount > (iova_limit - iova) / pgsize ||
++		    pgcount > (pa_limit - paddr) / pgsize)
++			return -ERANGE;
++	}
++
+ 	/* The "4GB mode" M4U physically can not use the lower remap of Dram. */
+ 	if (dom->bank->parent_data->enable_4GB)
+ 		paddr |= BIT_ULL(32);
+@@ -1034,6 +1152,25 @@ static const struct iommu_ops mtk_iommu_ops = {
+ 	}
+ };
+ 
++/*
++ * MT6765 needs its coherence / in-order-write / table-walk knobs set up after
++ * the generic init and after every resume. TABLE_WALK_DIS must come last: it
++ * re-enables the native table walker, so the page-table root has to be in
++ * REG_MMU_PT_BASE_ADDR by then.
++ */
++static void mt6765_iommu_config(void __iomem *base)
++{
++	u32 regval;
++
++	writel_relaxed(3, base + REG_MMU_COHERENCE_EN_MT6765);
++	writel_relaxed(0, base + REG_MMU_IN_ORDER_WR_EN_MT6765);
++	regval = readl_relaxed(base + REG_MMU_DUMMY_MT6765);
++	writel_relaxed(regval & ~F_MMU_IDLE_ENABLE_MT6765,
++		       base + REG_MMU_DUMMY_MT6765);
++	/* The page-table root must already be installed. */
++	writel_relaxed(0, base + REG_MMU_TABLE_WALK_DIS_MT6765);
++}
++
+ static int mtk_iommu_hw_init(const struct mtk_iommu_data *data, unsigned int bankid)
+ {
+ 	const struct mtk_iommu_bank_data *bankx = &data->bank[bankid];
+@@ -1070,7 +1207,10 @@ static int mtk_iommu_hw_init(const struct mtk_iommu_data *data, unsigned int ban
+ 	if (MTK_IOMMU_HAS_FLAG(data->plat_data, WR_THROT_EN)) {
+ 		/* write command throttling mode */
+ 		regval = readl_relaxed(bank0->base + REG_MMU_WR_LEN_CTRL);
+-		regval &= ~F_MMU_WR_THROT_DIS_MASK;
++		if (data->plat_data->m4u_plat == M4U_MT6765)
++			regval &= ~F_MMU_WR_THROT_DIS_MASK_MT6765;
++		else
++			regval &= ~F_MMU_WR_THROT_DIS_MASK;
+ 		writel_relaxed(regval, bank0->base + REG_MMU_WR_LEN_CTRL);
+ 	}
+ 
+@@ -1086,6 +1226,9 @@ static int mtk_iommu_hw_init(const struct mtk_iommu_data *data, unsigned int ban
+ 	}
+ 	writel_relaxed(regval, bank0->base + REG_MMU_MISC_CTRL);
+ 
++	if (data->plat_data->m4u_plat == M4U_MT6765)
++		mt6765_iommu_config(bank0->base);
++
+ 	/* Independent settings for each bank */
+ 	regval = F_L2_MULIT_HIT_EN |
+ 		F_TABLE_WALK_FAULT_INT_EN |
+@@ -1509,6 +1652,9 @@ static int __maybe_unused mtk_iommu_runtime_resume(struct device *dev)
+ 		writel(m4u_dom->cfg.arm_v7s_cfg.ttbr, base + REG_MMU_PT_BASE_ADDR);
+ 	} while (++i < data->plat_data->banks_num);
+ 
++	if (data->plat_data->m4u_plat == M4U_MT6765 && data->bank[0].m4u_dom)
++		mt6765_iommu_config(data->bank[0].base);
++
+ 	/*
+ 	 * Users may allocate dma buffer before they call pm_runtime_get,
+ 	 * in which case it will lack the necessary tlb flush.
+@@ -1524,6 +1670,17 @@ static const struct dev_pm_ops mtk_iommu_pm_ops = {
+ 				     pm_runtime_force_resume)
+ };
+ 
++static const struct mtk_iommu_plat_data mt6765_data = {
++	.m4u_plat	= M4U_MT6765,
++	.flags		= MTK_IOMMU_TYPE_MM | RESET_AXI | WR_THROT_EN,
++	.inv_sel_reg	= REG_MMU_INV_SEL_GEN1,
++	.banks_num	= 1,
++	.banks_enable	= {true},
++	.iova_region	= single_domain,
++	.iova_region_nr	= ARRAY_SIZE(single_domain),
++	.larbid_remap	= {{0}, {1}, {2}, {3}},
++};
++
+ static const struct mtk_iommu_plat_data mt2712_data = {
+ 	.m4u_plat     = M4U_MT2712,
+ 	.flags        = HAS_4GB_MODE | HAS_BCLK | HAS_VLD_PA_RNG | SHARE_PGTABLE |
+@@ -1786,6 +1943,7 @@ static const struct mtk_iommu_plat_data mt8365_data = {
+ };
+ 
+ static const struct of_device_id mtk_iommu_of_ids[] = {
++	{ .compatible = "mediatek,mt6765-m4u", .data = &mt6765_data},
+ 	{ .compatible = "mediatek,mt2712-m4u", .data = &mt2712_data},
+ 	{ .compatible = "mediatek,mt6779-m4u", .data = &mt6779_data},
+ 	{ .compatible = "mediatek,mt6795-m4u", .data = &mt6795_data},
+diff --git a/drivers/mailbox/mtk-cmdq-mailbox.c b/drivers/mailbox/mtk-cmdq-mailbox.c
+index f1159dabc..74bcf8a66 100644
+--- a/drivers/mailbox/mtk-cmdq-mailbox.c
++++ b/drivers/mailbox/mtk-cmdq-mailbox.c
+@@ -732,6 +732,13 @@ static const struct dev_pm_ops cmdq_pm_ops = {
+ 			   cmdq_runtime_resume, NULL)
+ };
+ 
++static const struct gce_plat gce_plat_mt6765 = {
++	.thread_nr = 16,
++	.shift = 0,
++	.control_by_sw = false,
++	.gce_num = 1
++};
++
+ static const struct gce_plat gce_plat_mt6779 = {
+ 	.thread_nr = 24,
+ 	.shift = 3,
+@@ -783,6 +790,7 @@ static const struct gce_plat gce_plat_mt8195 = {
+ };
+ 
+ static const struct of_device_id cmdq_of_ids[] = {
++	{.compatible = "mediatek,mt6765-gce", .data = (void *)&gce_plat_mt6765},
+ 	{.compatible = "mediatek,mt6779-gce", .data = (void *)&gce_plat_mt6779},
+ 	{.compatible = "mediatek,mt8173-gce", .data = (void *)&gce_plat_mt8173},
+ 	{.compatible = "mediatek,mt8183-gce", .data = (void *)&gce_plat_mt8183},
+diff --git a/drivers/mmc/host/mtk-sd.c b/drivers/mmc/host/mtk-sd.c
+index be9954f5b..eda6d4ea4 100644
+--- a/drivers/mmc/host/mtk-sd.c
++++ b/drivers/mmc/host/mtk-sd.c
+@@ -508,6 +508,24 @@ static const struct mtk_mmc_compatible mt2712_compat = {
+ 	.support_64g = true,
+ };
+ 
++static const struct mtk_mmc_compatible mt6765_compat = {
++	.clk_div_bits = 12,
++	.recheck_sdio_irq = false,
++	.hs400_tune = false,
++	/*
++	 * Its pad delays, and the data strobe's with them, live in the top
++	 * block. 6.12 maps that block from the second "reg" entry and uses it
++	 * whenever it is present, so no explicit needs_top_base flag is needed.
++	 */
++	.pad_tune_reg = MSDC_PAD_TUNE0,
++	.async_fifo = true,
++	.data_tune = false,
++	.busy_check = true,
++	.stop_clk_fix = true,
++	.enhance_rx = true,
++	.support_64g = false,
++};
++
+ static const struct mtk_mmc_compatible mt6779_compat = {
+ 	.clk_div_bits = 12,
+ 	.recheck_sdio_irq = false,
+@@ -626,6 +644,7 @@ static const struct mtk_mmc_compatible mt8516_compat = {
+ static const struct of_device_id msdc_of_ids[] = {
+ 	{ .compatible = "mediatek,mt2701-mmc", .data = &mt2701_compat},
+ 	{ .compatible = "mediatek,mt2712-mmc", .data = &mt2712_compat},
++	{ .compatible = "mediatek,mt6765-mmc", .data = &mt6765_compat},
+ 	{ .compatible = "mediatek,mt6779-mmc", .data = &mt6779_compat},
+ 	{ .compatible = "mediatek,mt6795-mmc", .data = &mt6795_compat},
+ 	{ .compatible = "mediatek,mt7620-mmc", .data = &mt7620_compat},
+diff --git a/drivers/pmdomain/mediatek/mt6765-pm-domains.h b/drivers/pmdomain/mediatek/mt6765-pm-domains.h
+new file mode 100644
+index 000000000..ae1732b3b
+--- /dev/null
++++ b/drivers/pmdomain/mediatek/mt6765-pm-domains.h
+@@ -0,0 +1,172 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++
++#ifndef __MT6765_PM_DOMAINS_H
++#define __MT6765_PM_DOMAINS_H
++
++#include "mtk-pm-domains.h"
++#include <dt-bindings/power/mediatek,mt6765-power.h>
++
++/*
++ * MT6765 power domain support, adapted to the 6.12 scpsys data model:
++ *  - no .ext_sram_iso_offs/.ext_sram_iso_mask (fields absent in 6.12);
++ *    MD_SRAM_ISO_CON (0x394) is therefore not driven here
++ *  - no MTK_SCPD_MODEM_LEGACY_PWRSEQ / MTK_SCPD_EXT_SRAM_ISO caps
++ *  - no per-SoC .bus_prot_blocks list; the bus-prot component is carried
++ *    in the bp_cfg flags word, as in every other 6.12 SoC
++ */
++
++#define MT6765_PWR_STATUS 0x180
++#define MT6765_PWR_STATUS_2ND 0x184
++
++static const struct scpsys_domain_data scpsys_domain_data_mt6765[] = {
++	[MT6765_POWER_DOMAIN_MD1] = {
++		.name = "md1",
++		.sta_mask = BIT(0),
++		.ctl_offs = 0x320,
++		.pwr_sta_offs = MT6765_PWR_STATUS,
++		.pwr_sta2nd_offs = MT6765_PWR_STATUS_2ND,
++		.sram_pdn_bits = GENMASK(8, 8),
++		.sram_pdn_ack_bits = 0,
++		/* MD_EXTRA_PWR_CON */
++		.ext_buck_iso_offs = 0x398,
++		.ext_buck_iso_mask = BIT(0),
++		/*
++		 * Off until the modem driver boots the modem, instead of being
++		 * powered at probe and powered off again as unused. A running
++		 * modem stays powered through system sleep: the modem driver
++		 * keeps the domain on by marking its device as awake path.
++		 */
++		.caps = MTK_SCPD_KEEP_DEFAULT_OFF | MTK_SCPD_ACTIVE_WAKEUP,
++		.bp_cfg = {
++			/* PERI2MD, then the MD bus masters and MD2PERI */
++			BUS_PROT_WR_IGN(INFRA, BIT(7), 0x2a0, 0x2a4, 0x228),
++			BUS_PROT_WR_IGN(INFRA, BIT(3) | BIT(4),
++					0x2a0, 0x2a4, 0x228),
++			BUS_PROT_WR_IGN(INFRA, BIT(6), 0x2a8, 0x2ac, 0x258),
++		},
++	},
++	[MT6765_POWER_DOMAIN_CONN] = {
++		.name = "conn",
++		.sta_mask = PWR_STATUS_CONN,
++		.ctl_offs = 0x32c,
++		.pwr_sta_offs = MT6765_PWR_STATUS,
++		.pwr_sta2nd_offs = MT6765_PWR_STATUS_2ND,
++		.sram_pdn_bits = 0,
++		.sram_pdn_ack_bits = 0,
++		.caps = MTK_SCPD_KEEP_DEFAULT_OFF,
++		/*
++		 * Same steps as the vendor clk-mt6765-pg.c. The vendor code
++		 * never waits for the INFRA_TOPAXI_PROTECTEN_1 bit 18 ack, so
++		 * that step has no ack mask here; the others ack in STA1.
++		 */
++		.bp_cfg = {
++			BUS_PROT_WR_IGN(INFRA, BIT(13), 0x2a0, 0x2a4, 0x228),
++			_BUS_PROT(BIT(18), 0x2a8, 0x2ac, 0, 0x258,
++				  BUS_PROT_COMPONENT_INFRA |
++				  BUS_PROT_IGNORE_CLR_ACK),
++			BUS_PROT_WR_IGN(INFRA, BIT(14) | BIT(16),
++					0x2a0, 0x2a4, 0x228),
++		},
++	},
++	/*
++	 * DPY (the DRAM controller) and IFR (infra) have no consumers. Once
++	 * SCPSYS syncs, genpd powers unused domains off, and that hung the
++	 * board at boot. The SPM firmware handles them in system sleep.
++	 */
++	[MT6765_POWER_DOMAIN_DPY] = {
++		.name = "dpy",
++		.sta_mask = BIT(2),
++		.ctl_offs = 0x31c,
++		.pwr_sta_offs = MT6765_PWR_STATUS,
++		.pwr_sta2nd_offs = MT6765_PWR_STATUS_2ND,
++		.sram_pdn_bits = GENMASK(11, 8),
++		.sram_pdn_ack_bits = GENMASK(15, 12),
++		.caps = MTK_SCPD_ALWAYS_ON,
++	},
++	[MT6765_POWER_DOMAIN_DISP] = {
++		.name = "disp",
++		.sta_mask = PWR_STATUS_DISP,
++		.ctl_offs = 0x30c,
++		.pwr_sta_offs = MT6765_PWR_STATUS,
++		.pwr_sta2nd_offs = MT6765_PWR_STATUS_2ND,
++		.sram_pdn_bits = GENMASK(8, 8),
++		.sram_pdn_ack_bits = GENMASK(12, 12),
++	},
++	[MT6765_POWER_DOMAIN_MFG] = {
++		.name = "mfg",
++		.sta_mask = PWR_STATUS_MFG,
++		.ctl_offs = 0x338,
++		.pwr_sta_offs = MT6765_PWR_STATUS,
++		.pwr_sta2nd_offs = MT6765_PWR_STATUS_2ND,
++		.sram_pdn_bits = GENMASK(8, 8),
++		.sram_pdn_ack_bits = GENMASK(12, 12),
++		.bp_cfg = {
++			BUS_PROT_WR_IGN(INFRA, BIT(25), 0x2a0, 0x2a4, 0x228),
++			BUS_PROT_WR_IGN(INFRA, BIT(21) | BIT(22),
++					0x2a0, 0x2a4, 0x228),
++		},
++	},
++	[MT6765_POWER_DOMAIN_ISP] = {
++		.name = "isp",
++		.sta_mask = PWR_STATUS_ISP,
++		.ctl_offs = 0x308,
++		.pwr_sta_offs = MT6765_PWR_STATUS,
++		.pwr_sta2nd_offs = MT6765_PWR_STATUS_2ND,
++		.sram_pdn_bits = GENMASK(8, 8),
++		.sram_pdn_ack_bits = GENMASK(12, 12),
++	},
++
++	[MT6765_POWER_DOMAIN_IFR] = {
++		.name = "ifr",
++		.sta_mask = BIT(6),
++		.ctl_offs = 0x318,
++		.pwr_sta_offs = MT6765_PWR_STATUS,
++		.pwr_sta2nd_offs = MT6765_PWR_STATUS_2ND,
++		.sram_pdn_bits = GENMASK(8, 8),
++		.sram_pdn_ack_bits = GENMASK(12, 12),
++		.caps = MTK_SCPD_ALWAYS_ON,
++	},
++	[MT6765_POWER_DOMAIN_MFG_CORE0] = {
++		.name = "mfg_core0",
++		.sta_mask = BIT(7),
++		.ctl_offs = 0x34c,
++		.pwr_sta_offs = MT6765_PWR_STATUS,
++		.pwr_sta2nd_offs = MT6765_PWR_STATUS_2ND,
++		.sram_pdn_bits = GENMASK(8, 8),
++		.sram_pdn_ack_bits = GENMASK(12, 12),
++	},
++	[MT6765_POWER_DOMAIN_MFG_ASYNC] = {
++		.name = "mfg_async",
++		.sta_mask = PWR_STATUS_MFG_ASYNC,
++		.ctl_offs = 0x334,
++		.pwr_sta_offs = MT6765_PWR_STATUS,
++		.pwr_sta2nd_offs = MT6765_PWR_STATUS_2ND,
++		.sram_pdn_bits = 0,
++		.sram_pdn_ack_bits = 0,
++	},
++	[MT6765_POWER_DOMAIN_CAM] = {
++		.name = "cam",
++		.sta_mask = BIT(25),
++		.ctl_offs = 0x344,
++		.pwr_sta_offs = MT6765_PWR_STATUS,
++		.pwr_sta2nd_offs = MT6765_PWR_STATUS_2ND,
++		.sram_pdn_bits = GENMASK(9, 8),
++		.sram_pdn_ack_bits = GENMASK(13, 12),
++	},
++	[MT6765_POWER_DOMAIN_VCODEC] = {
++		.name = "vcodec",
++		.sta_mask = BIT(26),
++		.ctl_offs = 0x300,
++		.pwr_sta_offs = MT6765_PWR_STATUS,
++		.pwr_sta2nd_offs = MT6765_PWR_STATUS_2ND,
++		.sram_pdn_bits = GENMASK(8, 8),
++		.sram_pdn_ack_bits = GENMASK(12, 12),
++    },
++};
++
++static const struct scpsys_soc_data mt6765_scpsys_data = {
++	.domains_data = scpsys_domain_data_mt6765,
++	.num_domains = ARRAY_SIZE(scpsys_domain_data_mt6765),
++};
++
++#endif /* __MT6765_PM_DOMAINS_H */
+diff --git a/drivers/pmdomain/mediatek/mtk-pm-domains.c b/drivers/pmdomain/mediatek/mtk-pm-domains.c
+index 88406e9ac..c2832d018 100644
+--- a/drivers/pmdomain/mediatek/mtk-pm-domains.c
++++ b/drivers/pmdomain/mediatek/mtk-pm-domains.c
+@@ -16,6 +16,7 @@
+ #include <linux/regulator/consumer.h>
+ #include <linux/soc/mediatek/infracfg.h>
+ 
++#include "mt6765-pm-domains.h"
+ #include "mt6795-pm-domains.h"
+ #include "mt8167-pm-domains.h"
+ #include "mt8173-pm-domains.h"
+@@ -618,6 +619,10 @@ static void scpsys_domain_cleanup(struct scpsys *scpsys)
+ }
+ 
+ static const struct of_device_id scpsys_of_match[] = {
++	{
++		.compatible = "mediatek,mt6765-power-controller",
++		.data = &mt6765_scpsys_data,
++	},
+ 	{
+ 		.compatible = "mediatek,mt6795-power-controller",
+ 		.data = &mt6795_scpsys_data,
+diff --git a/drivers/watchdog/mtk_wdt.c b/drivers/watchdog/mtk_wdt.c
+index 43fb9309a..d69ee9f31 100644
+--- a/drivers/watchdog/mtk_wdt.c
++++ b/drivers/watchdog/mtk_wdt.c
+@@ -11,6 +11,7 @@
+ 
+ #include <dt-bindings/reset/mt2712-resets.h>
+ #include <dt-bindings/reset/mediatek,mt6735-wdt.h>
++#include <dt-bindings/reset/mediatek,mt6765-resets.h>
+ #include <dt-bindings/reset/mediatek,mt6795-resets.h>
+ #include <dt-bindings/reset/mt7986-resets.h>
+ #include <dt-bindings/reset/mt8183-resets.h>
+@@ -94,6 +95,10 @@ static const struct mtk_wdt_data mt6735_data = {
+ 	.toprgu_sw_rst_num = MT6735_TOPRGU_RST_NUM,
+ };
+ 
++static const struct mtk_wdt_data mt6765_data = {
++	.toprgu_sw_rst_num = MT6765_TOPRGU_RST_NUM,
++};
++
+ static const struct mtk_wdt_data mt6795_data = {
+ 	.toprgu_sw_rst_num = MT6795_TOPRGU_SW_RST_NUM,
+ };
+@@ -545,6 +550,7 @@ static const struct of_device_id mtk_wdt_dt_ids[] = {
+ 	{ .compatible = "mediatek,mt2712-wdt", .data = &mt2712_data },
+ 	{ .compatible = "mediatek,mt6589-wdt" },
+ 	{ .compatible = "mediatek,mt6735-wdt", .data = &mt6735_data },
++	{ .compatible = "mediatek,mt6765-wdt", .data = &mt6765_data },
+ 	{ .compatible = "mediatek,mt6795-wdt", .data = &mt6795_data },
+ 	{ .compatible = "mediatek,mt7986-wdt", .data = &mt7986_data },
+ 	{ .compatible = "mediatek,mt7988-wdt", .data = &mt7988_data },

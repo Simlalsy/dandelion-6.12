@@ -1,0 +1,321 @@
+############ 7.3.8 iommu: every M4U_MT6765 usage with context ############
+
+===== around ref line 570 =====
+  556  }
+  557  
+  558  static irqreturn_t mtk_iommu_isr(int irq, void *dev_id)
+  559  {
+  560  	struct mtk_iommu_bank_data *bank = dev_id;
+  561  	struct mtk_iommu_data *data = bank->parent_data;
+  562  	struct mtk_iommu_domain *dom = bank->m4u_dom;
+  563  	unsigned int fault_larb = MTK_INVALID_LARBID, fault_port = 0, sub_comm = 0;
+  564  	u32 int_state, regval, va34_32, pa34_32;
+  565  	const struct mtk_iommu_plat_data *plat_data = data->plat_data;
+  566  	void __iomem *base = bank->base;
+  567  	u64 fault_iova, fault_pa;
+  568  	bool layer, write;
+  569  
+  570  	if (plat_data->m4u_plat == M4U_MT6765)
+  571  		return mt6765_iommu_isr(bank);
+  572  
+  573  	/* Read error info from registers */
+  574  	int_state = readl_relaxed(base + REG_MMU_FAULT_ST1);
+  575  	if (int_state & F_REG_MMU0_FAULT_MASK) {
+  576  		regval = readl_relaxed(base + REG_MMU0_INT_ID);
+  577  		fault_iova = readl_relaxed(base + REG_MMU0_FAULT_VA);
+  578  		fault_pa = readl_relaxed(base + REG_MMU0_INVLD_PA);
+  579  	} else {
+  580  		regval = readl_relaxed(base + REG_MMU1_INT_ID);
+  581  		fault_iova = readl_relaxed(base + REG_MMU1_FAULT_VA);
+  582  		fault_pa = readl_relaxed(base + REG_MMU1_INVLD_PA);
+  583  	}
+  584  	layer = fault_iova & F_MMU_FAULT_VA_LAYER_BIT;
+
+===== around ref line 774 =====
+  760  	dom->cfg = (struct io_pgtable_cfg) {
+  761  		.quirks = IO_PGTABLE_QUIRK_ARM_NS |
+  762  			IO_PGTABLE_QUIRK_NO_PERMS |
+  763  			IO_PGTABLE_QUIRK_ARM_MTK_EXT,
+  764  		.pgsize_bitmap = dom->domain.pgsize_bitmap,
+  765  		.ias = MTK_IOMMU_HAS_FLAG(data->plat_data, IOVA_34_EN) ? 34 : 32,
+  766  		.iommu_dev = data->dev,
+  767  	};
+  768  
+  769  	if (MTK_IOMMU_HAS_FLAG(data->plat_data, PGTABLE_PA_35_EN))
+  770  		dom->cfg.quirks |= IO_PGTABLE_QUIRK_ARM_MTK_TTBR_EXT;
+  771  
+  772  	if (MTK_IOMMU_HAS_FLAG(data->plat_data, HAS_4GB_MODE))
+  773  		dom->cfg.oas = data->enable_4GB ? 33 : 32;
+  774  	else if (data->plat_data->m4u_plat == M4U_MT6765)
+  775  		dom->cfg.oas = 34;
+  776  	else
+  777  		dom->cfg.oas = 35;
+  778  
+  779  	dom->iop = alloc_io_pgtable_ops(ARM_V7S, &dom->cfg, data);
+  780  	if (!dom->iop) {
+  781  		dev_err(data->dev, "Failed to alloc io pgtable\n");
+  782  		return -ENOMEM;
+  783  	}
+  784  
+  785  	data->share_dom = dom;
+  786  
+  787  update_iova_region:
+  788  	/* Update the iova region for this domain */
+
+===== around ref line 856 =====
+  842  		dom->bank = &data->bank[bankid];
+  843  	}
+  844  	mutex_unlock(&dom->mutex);
+  845  
+  846  	mutex_lock(&data->mutex);
+  847  	bank = &data->bank[bankid];
+  848  	if (!bank->m4u_dom) { /* Initialize the M4U HW for each a BANK */
+  849  		ret = pm_runtime_resume_and_get(m4udev);
+  850  		if (ret < 0) {
+  851  			dev_err(m4udev, "pm get fail(%d) in attach.\n", ret);
+  852  			goto err_unlock;
+  853  		}
+  854  
+  855  		/* Establish the root before enabling the native table walker. */
+  856  		if (data->plat_data->m4u_plat == M4U_MT6765)
+  857  			writel(dom->cfg.arm_v7s_cfg.ttbr, bank->base + REG_MMU_PT_BASE_ADDR);
+  858  
+  859  		ret = mtk_iommu_hw_init(data, bankid);
+  860  		if (ret) {
+  861  			pm_runtime_put(m4udev);
+  862  			goto err_unlock;
+  863  		}
+  864  		bank->m4u_dom = dom;
+  865  		writel(dom->cfg.arm_v7s_cfg.ttbr, bank->base + REG_MMU_PT_BASE_ADDR);
+  866  		if (data->plat_data->m4u_plat == M4U_MT6765)
+  867  			mtk_iommu_tlb_flush_all(data);
+  868  
+  869  		pm_runtime_put(m4udev);
+  870  	}
+
+===== around ref line 866 =====
+  852  			goto err_unlock;
+  853  		}
+  854  
+  855  		/* Establish the root before enabling the native table walker. */
+  856  		if (data->plat_data->m4u_plat == M4U_MT6765)
+  857  			writel(dom->cfg.arm_v7s_cfg.ttbr, bank->base + REG_MMU_PT_BASE_ADDR);
+  858  
+  859  		ret = mtk_iommu_hw_init(data, bankid);
+  860  		if (ret) {
+  861  			pm_runtime_put(m4udev);
+  862  			goto err_unlock;
+  863  		}
+  864  		bank->m4u_dom = dom;
+  865  		writel(dom->cfg.arm_v7s_cfg.ttbr, bank->base + REG_MMU_PT_BASE_ADDR);
+  866  		if (data->plat_data->m4u_plat == M4U_MT6765)
+  867  			mtk_iommu_tlb_flush_all(data);
+  868  
+  869  		pm_runtime_put(m4udev);
+  870  	}
+  871  	mutex_unlock(&data->mutex);
+  872  
+  873  	if (region_id > 0) {
+  874  		ret = dma_set_mask_and_coherent(dev, DMA_BIT_MASK(34));
+  875  		if (ret) {
+  876  			dev_err(m4udev, "Failed to set dma_mask for %s(%d).\n", dev_name(dev), ret);
+  877  			return ret;
+  878  		}
+  879  	}
+  880  
+
+===== around ref line 916 =====
+  902  	.attach_dev = mtk_iommu_identity_attach,
+  903  };
+  904  
+  905  static struct iommu_domain mtk_iommu_identity_domain = {
+  906  	.type = IOMMU_DOMAIN_IDENTITY,
+  907  	.ops = &mtk_iommu_identity_ops,
+  908  };
+  909  
+  910  static int mtk_iommu_map(struct iommu_domain *domain, unsigned long iova,
+  911  			 phys_addr_t paddr, size_t pgsize, size_t pgcount,
+  912  			 int prot, gfp_t gfp, size_t *mapped)
+  913  {
+  914  	struct mtk_iommu_domain *dom = to_mtk_domain(domain);
+  915  
+  916  	if (dom->bank->parent_data->plat_data->m4u_plat == M4U_MT6765) {
+  917  		u64 iova_limit = domain->geometry.aperture_end + 1;
+  918  		u64 pa_limit = BIT_ULL(dom->cfg.oas);
+  919  
+  920  		if (!pgsize || !pgcount)
+  921  			return -EINVAL;
+  922  		/* Validate the whole batch without overflowing its byte count. */
+  923  		if (iova < domain->geometry.aperture_start || iova >= iova_limit ||
+  924  		    paddr >= pa_limit || pgcount > (iova_limit - iova) / pgsize ||
+  925  		    pgcount > (pa_limit - paddr) / pgsize)
+  926  			return -ERANGE;
+  927  	}
+  928  
+  929  	/* The "4GB mode" M4U physically can not use the lower remap of Dram. */
+  930  	if (dom->bank->parent_data->enable_4GB)
+
+############ 7.3.8 resume area around 1675-1695 ############
+ 1670  	writel_relaxed(reg->dcm_dis, base + REG_MMU_DCM_DIS);
+ 1671  	writel_relaxed(reg->ctrl_reg, base + REG_MMU_CTRL_REG);
+ 1672  	writel_relaxed(reg->vld_pa_rng, base + REG_MMU_VLD_PA_RNG);
+ 1673  	do {
+ 1674  		m4u_dom = data->bank[i].m4u_dom;
+ 1675  		if (!data->plat_data->banks_enable[i] || !m4u_dom)
+ 1676  			continue;
+ 1677  		base = data->bank[i].base;
+ 1678  		writel_relaxed(reg->int_control[i], base + REG_MMU_INT_CONTROL0);
+ 1679  		writel_relaxed(reg->int_main_control[i], base + REG_MMU_INT_MAIN_CONTROL);
+ 1680  		writel_relaxed(reg->ivrp_paddr[i], base + REG_MMU_IVRP_PADDR);
+ 1681  		writel(m4u_dom->cfg.arm_v7s_cfg.ttbr, base + REG_MMU_PT_BASE_ADDR);
+ 1682  	} while (++i < data->plat_data->banks_num);
+ 1683  
+ 1684  	if (data->plat_data->m4u_plat == M4U_MT6765 && data->bank[0].m4u_dom)
+ 1685  		mt6765_iommu_config(data->bank[0].base);
+ 1686  
+ 1687  	/*
+ 1688  	 * Users may allocate dma buffer before they call pm_runtime_get,
+ 1689  	 * in which case it will lack the necessary tlb flush.
+ 1690  	 * Thus, make sure to update the tlb after each PM resume.
+ 1691  	 */
+ 1692  	mtk_iommu_tlb_flush_all(data);
+ 1693  	return 0;
+ 1694  }
+ 1695  
+
+############ 7.3.8 mtk_iommu_isr dispatcher (already seen) + full mt6765 isr ############
+  484  static irqreturn_t mt6765_iommu_isr(struct mtk_iommu_bank_data *bank)
+  485  {
+  486  	struct mtk_iommu_data *data = bank->parent_data;
+  487  	struct mtk_iommu_domain *dom = bank->m4u_dom;
+  488  	void __iomem *base = bank->base;
+  489  	u32 va[2] = {}, pa[2] = {}, id[2] = {};
+  490  	u32 main, l2, walk = 0, regval, state;
+  491  	unsigned int i, larb, port;
+  492  	bool layer, write;
+  493  
+  494  	l2 = readl_relaxed(base + REG_MMU_L2_FAULT_ST_MT6765);
+  495  	main = readl_relaxed(base + REG_MMU_FAULT_ST1);
+  496  	if (!main && !l2)
+  497  		return IRQ_NONE;
+  498  
+  499  	if (l2 & F_L2_TABLE_WALK_FAULT_MT6765)
+  500  		walk = readl_relaxed(base + REG_MMU_TBWALK_FAULT_VA_MT6765);
+  501  
+  502  	/* Capture both slaves before the global clear or a client callback. */
+  503  	for (i = 0; i < ARRAY_SIZE(va); i++) {
+  504  		if (!(main & BIT(i * 7)))
+  505  			continue;
+  506  		va[i] = readl_relaxed(base + REG_MMU0_FAULT_VA + i * 8);
+  507  		pa[i] = readl_relaxed(base + REG_MMU0_INVLD_PA + i * 8);
+  508  		id[i] = readl_relaxed(base + REG_MMU0_INT_ID + i * 4);
+  509  	}
+  510  
+  511  	/* A fault arriving during reporting must remain pending for the next IRQ. */
+  512  	regval = readl_relaxed(base + REG_MMU_INT_CONTROL0);
+  513  	writel_relaxed(regval | F_INT_CLR_BIT, base + REG_MMU_INT_CONTROL0);
+  514  	/* Complete the posted clear before callbacks can trigger more DMA. */
+  515  	readl(base + REG_MMU_INT_CONTROL0);
+  516  
+  517  	if (l2 & F_L2_TABLE_WALK_FAULT_MT6765)
+  518  		dev_err_ratelimited(bank->parent_dev,
+  519  				    "L2 fault status=0x%x table-walk VA register=0x%x\n",
+  520  				    l2, walk);
+  521  	else if (l2)
+  522  		dev_err_ratelimited(bank->parent_dev, "L2 fault status=0x%x\n", l2);
+  523  
+  524  	for (i = 0; i < ARRAY_SIZE(va); i++) {
+  525  		state = (main >> (i * 7)) & F_REG_MMU0_FAULT_MASK;
+  526  		/* FIFO and other main faults do not identify a translation request. */
+  527  		regval = state & ~BIT(0);
+  528  		if (regval)
+  529  			dev_err_ratelimited(bank->parent_dev,
+  530  					    "MMU%u non-translation fault status=0x%x\n",
+  531  					    i, regval);
+  532  		if (!(state & BIT(0)))
+  533  			continue;
+  534  
+  535  		layer = va[i] & F_MMU_FAULT_VA_LAYER_BIT;
+  536  		write = va[i] & F_MMU_FAULT_VA_WRITE_BIT;
+  537  		va[i] &= F_MMU_INVAL_VA_31_12_MASK;
+  538  		larb = F_MMU_INT_ID_LARB_ID(id[i]);
+  539  		port = F_MMU_INT_ID_PORT_ID(id[i]);
+  540  
+  541  		if (!dom || report_iommu_fault(&dom->domain, bank->parent_dev, va[i],
+  542  					       write ? IOMMU_FAULT_WRITE : IOMMU_FAULT_READ))
+  543  			dev_err_ratelimited(bank->parent_dev,
+  544  					    "fault type=0x%x iova=0x%llx pa=0x%llx master=0x%x(larb=%d port=%d) layer=%d %s\n",
+  545  					    main, (u64)va[i], (u64)pa[i], id[i], larb, port,
+  546  					    layer, str_write_read(write));
+  547  	}
+  548  
+  549  	state = main & ~(F_REG_MMU0_FAULT_MASK | F_REG_MMU1_FAULT_MASK);
+  550  	if (state)
+  551  		dev_err_ratelimited(bank->parent_dev, "Unexpected main fault status=0x%x\n",
+  552  				    state);
+  553  
+  554  	mtk_iommu_tlb_flush_all(data);
+  555  	return IRQ_HANDLED;
+  556  }
+  557  
+  558  static irqreturn_t mtk_iommu_isr(int irq, void *dev_id)
+  559  {
+  560  	struct mtk_iommu_bank_data *bank = dev_id;
+  561  	struct mtk_iommu_data *data = bank->parent_data;
+  562  	struct mtk_iommu_domain *dom = bank->m4u_dom;
+  563  	unsigned int fault_larb = MTK_INVALID_LARBID, fault_port = 0, sub_comm = 0;
+  564  	u32 int_state, regval, va34_32, pa34_32;
+  565  	const struct mtk_iommu_plat_data *plat_data = data->plat_data;
+  566  	void __iomem *base = bank->base;
+  567  	u64 fault_iova, fault_pa;
+  568  	bool layer, write;
+  569  
+  570  	if (plat_data->m4u_plat == M4U_MT6765)
+  571  		return mt6765_iommu_isr(bank);
+  572  
+  573  	/* Read error info from registers */
+  574  	int_state = readl_relaxed(base + REG_MMU_FAULT_ST1);
+  575  	if (int_state & F_REG_MMU0_FAULT_MASK) {
+
+############ 6.12 iommu: suspend/resume + tlb flush call sites ############
+  184:struct mtk_iommu_suspend_reg {
+  256:	struct mtk_iommu_suspend_reg	reg;
+  306:static int mtk_iommu_hw_init(const struct mtk_iommu_data *data, unsigned int bankid);
+  749:		ret = mtk_iommu_hw_init(data, bankid);
+  1037:static int mtk_iommu_hw_init(const struct mtk_iommu_data *data, unsigned int bankid)
+  1252:static int mtk_iommu_probe(struct platform_device *pdev)
+  1452:	struct mtk_iommu_suspend_reg *reg = &data->reg;
+  1477:	struct mtk_iommu_suspend_reg *reg = &data->reg;
+
+############ 6.12 iommu: around 740-760 (hw_init caller) ############
+  735  		}
+  736  		dom->bank = &data->bank[bankid];
+  737  	}
+  738  	mutex_unlock(&dom->mutex);
+  739  
+  740  	mutex_lock(&data->mutex);
+  741  	bank = &data->bank[bankid];
+  742  	if (!bank->m4u_dom) { /* Initialize the M4U HW for each a BANK */
+  743  		ret = pm_runtime_resume_and_get(m4udev);
+  744  		if (ret < 0) {
+  745  			dev_err(m4udev, "pm get fail(%d) in attach.\n", ret);
+  746  			goto err_unlock;
+  747  		}
+  748  
+  749  		ret = mtk_iommu_hw_init(data, bankid);
+  750  		if (ret) {
+  751  			pm_runtime_put(m4udev);
+  752  			goto err_unlock;
+  753  		}
+  754  		bank->m4u_dom = dom;
+  755  		writel(dom->cfg.arm_v7s_cfg.ttbr, bank->base + REG_MMU_PT_BASE_ADDR);
+  756  
+  757  		pm_runtime_put(m4udev);
+  758  	}
+  759  	mutex_unlock(&data->mutex);
+  760  
+  761  	if (region_id > 0) {
+  762  		ret = dma_set_mask_and_coherent(dev, DMA_BIT_MASK(34));
+  763  		if (ret) {
+  764  			dev_err(m4udev, "Failed to set dma_mask for %s(%d).\n", dev_name(dev), ret);
+  765  			return ret;

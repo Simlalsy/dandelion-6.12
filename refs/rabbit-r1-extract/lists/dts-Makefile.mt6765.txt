@@ -1,0 +1,2 @@
+﻿4: # dtb-$(CONFIG_ARCH_MEDIATEK) += mt6765-nokia-roo.dtb
+5: dtb-$(CONFIG_ARCH_MEDIATEK) += mt6765-rabbit-r1.dtb

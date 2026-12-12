@@ -1,0 +1,6 @@
+=== build drivers/iommu/mtk_iommu.o (W=1) ===
+  CALL    scripts/checksyscalls.sh
+  CC      drivers/iommu/mtk_iommu.o
+rc=0
+BUILD OK
+--- any warnings (should be none) ---

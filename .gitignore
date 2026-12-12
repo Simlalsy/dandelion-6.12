@@ -1,0 +1,23 @@
+# ---- 二进制产物（体积太大，不入库）----
+out/
+*.img
+*.gz
+*.bin
+*.dtb
+*.o
+*.ko
+vmlinux
+
+# ---- 参考资料整树克隆（1.6 GB，按需自行获取）----
+refs/rabbit-r1/
+
+# ---- 中间分析转储 ----
+scripts/*.txt
+scripts/*.json
+err.txt
+out.json
+
+# ---- 系统 ----
+Thumbs.db
+desktop.ini
+.DS_Store

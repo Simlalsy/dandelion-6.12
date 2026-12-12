@@ -1,0 +1,444 @@
+==================== WDT ====================
+--- 6.12 mtk_wdt_data struct + all _data instances ---
+  84:struct mtk_wdt_data {
+  85-	int toprgu_sw_rst_num;
+  86-	bool has_swsysrst_en;
+  87-};
+  88-
+  89:static const struct mtk_wdt_data mt2712_data = {
+  90-	.toprgu_sw_rst_num = MT2712_TOPRGU_SW_RST_NUM,
+  91-};
+  92-
+  93:static const struct mtk_wdt_data mt6735_data = {
+  94-	.toprgu_sw_rst_num = MT6735_TOPRGU_RST_NUM,
+  95-};
+  96-
+  97:static const struct mtk_wdt_data mt6795_data = {
+  98-	.toprgu_sw_rst_num = MT6795_TOPRGU_SW_RST_NUM,
+  99-};
+  100-
+  101:static const struct mtk_wdt_data mt7986_data = {
+  102-	.toprgu_sw_rst_num = MT7986_TOPRGU_SW_RST_NUM,
+  103-};
+  104-
+  105:static const struct mtk_wdt_data mt7988_data = {
+  106-	.toprgu_sw_rst_num = MT7988_TOPRGU_SW_RST_NUM,
+  107-	.has_swsysrst_en = true,
+  108-};
+  109-
+  110:static const struct mtk_wdt_data mt8183_data = {
+  111-	.toprgu_sw_rst_num = MT8183_TOPRGU_SW_RST_NUM,
+  112-};
+  113-
+--- 6.12 all static const struct mtk_wdt_data ---
+  89:static const struct mtk_wdt_data mt2712_data = {
+  90-	.toprgu_sw_rst_num = MT2712_TOPRGU_SW_RST_NUM,
+  91-};
+  92-
+  93:static const struct mtk_wdt_data mt6735_data = {
+  94-	.toprgu_sw_rst_num = MT6735_TOPRGU_RST_NUM,
+  95-};
+  96-
+  97:static const struct mtk_wdt_data mt6795_data = {
+  98-	.toprgu_sw_rst_num = MT6795_TOPRGU_SW_RST_NUM,
+  99-};
+  100-
+  101:static const struct mtk_wdt_data mt7986_data = {
+  102-	.toprgu_sw_rst_num = MT7986_TOPRGU_SW_RST_NUM,
+  103-};
+  104-
+  105:static const struct mtk_wdt_data mt7988_data = {
+  106-	.toprgu_sw_rst_num = MT7988_TOPRGU_SW_RST_NUM,
+  107-	.has_swsysrst_en = true,
+  108-};
+  109-
+  110:static const struct mtk_wdt_data mt8183_data = {
+  111-	.toprgu_sw_rst_num = MT8183_TOPRGU_SW_RST_NUM,
+  112-};
+  113-
+  114:static const struct mtk_wdt_data mt8186_data = {
+  115-	.toprgu_sw_rst_num = MT8186_TOPRGU_SW_RST_NUM,
+  116-};
+  117-
+  118:static const struct mtk_wdt_data mt8188_data = {
+  119-	.toprgu_sw_rst_num = MT8188_TOPRGU_SW_RST_NUM,
+  120-};
+  121-
+  122:static const struct mtk_wdt_data mt8192_data = {
+  123-	.toprgu_sw_rst_num = MT8192_TOPRGU_SW_RST_NUM,
+  124-};
+  125-
+  126:static const struct mtk_wdt_data mt8195_data = {
+  127-	.toprgu_sw_rst_num = MT8195_TOPRGU_SW_RST_NUM,
+  128-};
+  129-
+  130-/**
+  131- * toprgu_reset_sw_en_unlocked() - enable/disable software control for reset bit
+  132- * @data: Pointer to instance of driver data.
+  133- * @id: Bit number identifying the reset to be enabled or disabled.
+  134- * @enable: If true, enable software control for that bit, disable otherwise.
+--- 7.3.8 mt6765_data block ---
+  	.toprgu_sw_rst_num = MT2712_TOPRGU_SW_RST_NUM,
+  };
+  
+  static const struct mtk_wdt_data mt6735_data = {
+  	.toprgu_sw_rst_num = MT6735_TOPRGU_RST_NUM,
+  };
+  static const struct mtk_wdt_data mt6765_data = {
+  	.toprgu_sw_rst_num = MT6765_TOPRGU_RST_NUM,
+  };
+  
+  static const struct mtk_wdt_data mt6795_data = {
+  	.toprgu_sw_rst_num = MT6795_TOPRGU_SW_RST_NUM,
+  };
+  
+  static const struct mtk_wdt_data mt7986_data = {
+  	.toprgu_sw_rst_num = MT7986_TOPRGU_SW_RST_NUM,
+  };
+  
+  static const struct mtk_wdt_data mt7988_data = {
+  	.toprgu_sw_rst_num = MT7988_TOPRGU_SW_RST_NUM,
+  	.has_swsysrst_en = true,
+--- 7.3.8 mtk_wdt_data struct ---
+  84:struct mtk_wdt_data {
+  85-	int toprgu_sw_rst_num;
+  86-	bool has_swsysrst_en;
+  87-};
+  88-
+  89:static const struct mtk_wdt_data mt2712_data = {
+  90-	.toprgu_sw_rst_num = MT2712_TOPRGU_SW_RST_NUM,
+  91-};
+  92-
+  93:static const struct mtk_wdt_data mt6735_data = {
+  94-	.toprgu_sw_rst_num = MT6735_TOPRGU_RST_NUM,
+  95-};
+  96:static const struct mtk_wdt_data mt6765_data = {
+  97-	.toprgu_sw_rst_num = MT6765_TOPRGU_RST_NUM,
+  98-};
+  99-
+  100:static const struct mtk_wdt_data mt6795_data = {
+  101-	.toprgu_sw_rst_num = MT6795_TOPRGU_SW_RST_NUM,
+  102-};
+  103-
+  104:static const struct mtk_wdt_data mt7986_data = {
+  105-	.toprgu_sw_rst_num = MT7986_TOPRGU_SW_RST_NUM,
+  106-};
+  107-
+  108:static const struct mtk_wdt_data mt7988_data = {
+  109-	.toprgu_sw_rst_num = MT7988_TOPRGU_SW_RST_NUM,
+  110-	.has_swsysrst_en = true,
+  111-};
+  112-
+  113:static const struct mtk_wdt_data mt8183_data = {
+--- reset header present in 6.12? ---
+  -rwxr-xr-x 1 root root 2880 Dec 12 14:20 /root/src/ack-6.12/include/dt-bindings/reset/mediatek,mt6765-resets.h
+  mediatek,mt6765-resets.h
+--- 7.3.8 reset header TOPRGU_RST_NUM ---
+  83:#define MT6765_TOPRGU_RST_NUM		11
+--- 6.12 wdt of_match table ---
+  568:		.of_match_table	= mtk_wdt_dt_ids,
+  569-	},
+  570-};
+  571-
+  572-module_platform_driver(mtk_wdt_driver);
+  573-
+  574-module_param(timeout, uint, 0);
+  575-MODULE_PARM_DESC(timeout, "Watchdog heartbeat in seconds");
+  576-
+  577-module_param(nowayout, bool, 0);
+  578-MODULE_PARM_DESC(nowayout, "Watchdog cannot be stopped once started (default="
+  579-			__MODULE_STRING(WATCHDOG_NOWAYOUT) ")");
+  580-
+  581-MODULE_LICENSE("GPL");
+  582-MODULE_AUTHOR("Matthias Brugger <matthias.bgg@gmail.com>");
+  583-MODULE_DESCRIPTION("Mediatek WatchDog Timer Driver");
+  584-MODULE_VERSION(DRV_VERSION);
+
+==================== MMC ====================
+--- 6.12 mtk_mmc_compatible struct ---
+  398:struct mtk_mmc_compatible {
+  399-	u8 clk_div_bits;
+  400-	bool recheck_sdio_irq;
+  401-	bool hs400_tune; /* only used for MT8173 */
+  402-	u32 pad_tune_reg;
+  403-	bool async_fifo;
+  404-	bool data_tune;
+  405-	bool busy_check;
+  406-	bool stop_clk_fix;
+  407-	bool enhance_rx;
+  408-	bool support_64g;
+  409-	bool use_internal_cd;
+  410-};
+  411-
+  412-struct msdc_tune_para {
+  413-	u32 iocon;
+  414-	u32 pad_tune;
+  415-	u32 pad_cmd_tune;
+  416-	u32 emmc_top_control;
+  417-	u32 emmc_top_cmd;
+  418-};
+  419-
+  420-struct msdc_delay_phase {
+  421-	u8 maxlen;
+  422-	u8 start;
+  423-	u8 final_phase;
+  424-};
+  425-
+  426-struct msdc_host {
+  427-	struct device *dev;
+  428-	const struct mtk_mmc_compatible *dev_comp;
+  429-	int cmd_rsp;
+  430-
+  431-	spinlock_t lock;
+  432-	struct mmc_request *mrq;
+  433-	struct mmc_command *cmd;
+  434-	struct mmc_data *data;
+  435-	int error;
+  436-
+  437-	void __iomem *base;		/* host base address */
+  438-	void __iomem *top_base;		/* host top register base address */
+  439-
+  440-	struct msdc_dma dma;	/* dma channel */
+  441-	u64 dma_mask;
+  442-
+  443-	u32 timeout_ns;		/* data timeout ns */
+--- 7.3.8 mt6765_compat block (555-600) ---
+  	.async_fifo = true,
+  	.data_tune = true,
+  	.busy_check = true,
+  	.stop_clk_fix = true,
+  	.stop_dly_sel = 3,
+  	.enhance_rx = true,
+  	.support_64g = true,
+  };
+  
+  static const struct mtk_mmc_compatible mt6765_compat = {
+  	.clk_div_bits = 12,
+  	.recheck_sdio_irq = false,
+  	.hs400_tune = false,
+  	/* Its pad delays, the data strobe's with them, are in the top block */
+  	.needs_top_base = true,
+  	.pad_tune_reg = MSDC_PAD_TUNE0,
+  	.async_fifo = true,
+  	.data_tune = false,
+  	.busy_check = true,
+  	.stop_clk_fix = true,
+  	.stop_dly_sel = 3,
+  	.enhance_rx = true,
+  	.enhance_rx_top_only = true,
+  	.support_64g = false,
+  	/* As MediaTek's MT6765 BSP sets them for HS400 */
+  	.hs400_read_dat_cnt = 1,
+  	.hs400_end_bit_chk_cnt = 3,
+  	.hs400_ckswitch_cnt = 5,
+  };
+  
+  static const struct mtk_mmc_compatible mt6779_compat = {
+  	.clk_div_bits = 12,
+  	.recheck_sdio_irq = false,
+  	.hs400_tune = false,
+  	.pad_tune_reg = MSDC_PAD_TUNE0,
+  	.async_fifo = true,
+  	.data_tune = true,
+  	.busy_check = true,
+  	.stop_clk_fix = true,
+  	.stop_dly_sel = 3,
+  	.enhance_rx = true,
+  	.support_64g = true,
+  };
+  
+  static const struct mtk_mmc_compatible mt6795_compat = {
+  	.clk_div_bits = 8,
+--- 7.3.8 mtk_mmc_compatible struct ---
+  438:struct mtk_mmc_compatible {
+  439-	u8 clk_div_bits;
+  440-	bool recheck_sdio_irq;
+  441-	bool hs400_tune; /* only used for MT8173 */
+  442-	bool needs_top_base;
+  443-	u32 pad_tune_reg;
+  444-	bool async_fifo;
+  445-	bool data_tune;
+  446-	bool busy_check;
+  447-	bool stop_clk_fix;
+  448-	u8 stop_dly_sel;
+  449-	u8 pop_en_cnt;
+  450-	bool enhance_rx;
+  451-	bool enhance_rx_top_only;
+  452-	bool support_64g;
+  453-	bool use_internal_cd;
+  454-	bool support_new_tx;
+  455-	bool support_new_rx;
+  456-	bool support_spm_res_release;
+  457-	/* eMMC 5.0 read path counters for HS400, where reset values don't work */
+  458-	u8 hs400_read_dat_cnt;
+  459-	u8 hs400_end_bit_chk_cnt;
+  460-	u8 hs400_ckswitch_cnt;
+  461-};
+  462-
+  463-struct msdc_tune_para {
+  464-	u32 iocon;
+  465-	u32 pad_tune;
+  466-	u32 pad_cmd_tune;
+  467-	u32 emmc_top_control;
+  468-	u32 emmc_top_cmd;
+  469-};
+  470-
+  471-struct msdc_delay_phase {
+  472-	u8 maxlen;
+  473-	u8 start;
+  474-	u8 final_phase;
+  475-};
+  476-
+  477-struct msdc_host {
+  478-	struct device *dev;
+  479-	const struct mtk_mmc_compatible *dev_comp;
+  480-	int cmd_rsp;
+  481-
+  482-	spinlock_t lock;
+  483-	struct mmc_request *mrq;
+  484-	struct mmc_command *cmd;
+  485-	struct mmc_data *data;
+  486-	int error;
+  487-
+  488-	void __iomem *base;		/* host base address */
+--- 6.12 existing compat instances (names only) ---
+  485:static const struct mtk_mmc_compatible mt2701_compat = {
+  498:static const struct mtk_mmc_compatible mt2712_compat = {
+  511:static const struct mtk_mmc_compatible mt6779_compat = {
+  524:static const struct mtk_mmc_compatible mt6795_compat = {
+  537:static const struct mtk_mmc_compatible mt7620_compat = {
+  550:static const struct mtk_mmc_compatible mt7622_compat = {
+  563:static const struct mtk_mmc_compatible mt7986_compat = {
+  576:static const struct mtk_mmc_compatible mt8135_compat = {
+  589:static const struct mtk_mmc_compatible mt8173_compat = {
+  602:static const struct mtk_mmc_compatible mt8183_compat = {
+  615:static const struct mtk_mmc_compatible mt8516_compat = {
+
+==================== GCE / mailbox ====================
+--- 6.12 gce_plat struct ---
+  87:struct gce_plat {
+  88-	u32 thread_nr;
+  89-	u8 shift;
+  90-	bool control_by_sw;
+  91-	bool sw_ddr_en;
+  92-	u32 gce_num;
+  93-};
+  94-
+  95-static inline u32 cmdq_convert_gce_addr(dma_addr_t addr, const struct gce_plat *pdata)
+  96-{
+  97-	/* Convert DMA addr (PA or IOVA) to GCE readable addr */
+  98-	return addr >> pdata->shift;
+  99-}
+  100-
+  101-static inline dma_addr_t cmdq_revert_gce_addr(u32 addr, const struct gce_plat *pdata)
+  102-{
+--- 7.3.8 gce_plat_mt6765 block ---
+  
+  	return 0;
+  }
+  
+  static const struct dev_pm_ops cmdq_pm_ops = {
+  	.suspend = cmdq_suspend,
+  	.resume = cmdq_resume,
+  	SET_RUNTIME_PM_OPS(cmdq_runtime_suspend,
+  			   cmdq_runtime_resume, NULL)
+  };
+  
+  static const struct gce_plat gce_plat_mt6765 = {
+  	.thread_nr = 16,
+  	.shift = 0,
+  	.control_by_sw = false,
+  	.gce_num = 1
+  };
+  
+  static const struct gce_plat gce_plat_mt6779 = {
+  	.thread_nr = 24,
+  	.shift = 3,
+  	.control_by_sw = false,
+  	.gce_num = 1
+  };
+  
+  static const struct gce_plat gce_plat_mt8173 = {
+  	.thread_nr = 16,
+  	.shift = 0,
+  	.control_by_sw = false,
+  	.gce_num = 1
+  };
+--- 7.3.8 gce_plat struct ---
+  98:struct gce_plat {
+  99-	u32 thread_nr;
+  100-	u8 shift;
+  101-	dma_addr_t mminfra_offset;
+  102-	bool control_by_sw;
+  103-	bool sw_ddr_en;
+  104-	bool gce_vm;
+  105-	u32 gce_num;
+  106-};
+  107-
+  108-static inline u32 cmdq_convert_gce_addr(dma_addr_t addr, const struct gce_plat *pdata)
+  109-{
+  110-	/* Convert DMA addr (PA or IOVA) to GCE readable addr */
+  111-	return (addr + pdata->mminfra_offset) >> pdata->shift;
+  112-}
+  113-
+  114-static inline dma_addr_t cmdq_revert_gce_addr(u32 addr, const struct gce_plat *pdata)
+  115-{
+  116-	/* Revert GCE readable addr to DMA addr (PA or IOVA) */
+  117-	return ((dma_addr_t)addr << pdata->shift) - pdata->mminfra_offset;
+  118-}
+--- 6.12 existing gce_plat instances ---
+  735:static const struct gce_plat gce_plat_mt6779 = {
+  736-	.thread_nr = 24,
+  737-	.shift = 3,
+  738-	.control_by_sw = false,
+  739-	.gce_num = 1
+  740-};
+  741-
+  742:static const struct gce_plat gce_plat_mt8173 = {
+  743-	.thread_nr = 16,
+  744-	.shift = 0,
+  745-	.control_by_sw = false,
+  746-	.gce_num = 1
+  747-};
+  748-
+  749:static const struct gce_plat gce_plat_mt8183 = {
+  750-	.thread_nr = 24,
+  751-	.shift = 0,
+  752-	.control_by_sw = false,
+  753-	.gce_num = 1
+  754-};
+  755-
+  756:static const struct gce_plat gce_plat_mt8186 = {
+  757-	.thread_nr = 24,
+  758-	.shift = 3,
+  759-	.control_by_sw = true,
+  760-	.sw_ddr_en = true,
+  761-	.gce_num = 1
+  762-};
+  763-
+  764:static const struct gce_plat gce_plat_mt8188 = {
+  765-	.thread_nr = 32,
+  766-	.shift = 3,
+  767-	.control_by_sw = true,
+  768-	.gce_num = 2
+  769-};
+  770-
+  771:static const struct gce_plat gce_plat_mt8192 = {
+  772-	.thread_nr = 24,
+  773-	.shift = 3,
+  774-	.control_by_sw = true,
+  775-	.gce_num = 1
+  776-};
+  777-
+  778:static const struct gce_plat gce_plat_mt8195 = {
+  779-	.thread_nr = 24,
+  780-	.shift = 3,
+  781-	.control_by_sw = true,
+  782-	.gce_num = 2
+  783-};
+  784-
+  785-static const struct of_device_id cmdq_of_ids[] = {
+  786-	{.compatible = "mediatek,mt6779-gce", .data = (void *)&gce_plat_mt6779},
+  787-	{.compatible = "mediatek,mt8173-gce", .data = (void *)&gce_plat_mt8173},
+  788-	{.compatible = "mediatek,mt8183-gce", .data = (void *)&gce_plat_mt8183},
+--- 6.12 of_match tail ---

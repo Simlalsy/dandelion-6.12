@@ -1,0 +1,25 @@
+=== wdt: mt6735 include line ===
+  13:#include <dt-bindings/reset/mediatek,mt6735-wdt.h>$
+=== wdt: mt6735 of_match line ===
+  547:^I{ .compatible = "mediatek,mt6735-wdt", .data = &mt6735_data },$
+=== gce: mt6779 of_match line ===
+  786:^I{.compatible = "mediatek,mt6779-gce", .data = (void *)&gce_plat_mt6779},$
+=== gce: gce_plat_mt6779 decl ===
+  735:static const struct gce_plat gce_plat_mt6779 = {
+=== mmc: mt6779 of_match line ===
+  629:^I{ .compatible = "mediatek,mt6779-mmc", .data = &mt6779_compat},$
+=== mmc: mt6779_compat decl ===
+  511:static const struct mtk_mmc_compatible mt6779_compat = {
+=== scpsys: include line ===
+  19:#include "mt6795-pm-domains.h"
+=== scpsys: mt6795 of_match block ===
+  620-static const struct of_device_id scpsys_of_match[] = {$
+  621-^I{$
+  622:^I^I.compatible = "mediatek,mt6795-power-controller",$
+  623-^I^I.data = &mt6795_scpsys_data,$
+  624-^I},$
+=== scpsys 6.12: bus prot sta_mask handling ===
+  146:	u32 sta_mask = bpd->bus_prot_sta_mask;
+  160:	return regmap_read_poll_timeout(sta_regmap, bpd->bus_prot_sta,
+  170:	u32 sta_mask = bpd->bus_prot_sta_mask;
+  178:	return regmap_read_poll_timeout(sta_regmap, bpd->bus_prot_sta,

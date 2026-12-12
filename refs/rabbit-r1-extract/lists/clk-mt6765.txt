@@ -1,0 +1,7 @@
+﻿clk-mt6765-audio.c  (104 lines)
+clk-mt6765-cam.c  (62 lines)
+clk-mt6765-img.c  (58 lines)
+clk-mt6765-mipi0a.c  (55 lines)
+clk-mt6765-mm.c  (80 lines)
+clk-mt6765-vcodec.c  (57 lines)
+clk-mt6765.c  (955 lines)

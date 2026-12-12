@@ -1,0 +1,35 @@
+=== the 5 mt6765 symbols in the freshly built vmlinux ===
+  mt6765_data            ffff800081277f38 d mt6765_data
+  mt6765_compat          ffff80008169783a d mt6765_compat
+  mt6765_scpsys_data     ffff8000815c3400 d mt6765_scpsys_data
+  mt6765_iommu_isr       ffff800082357798 d mt6765_iommu_isr._rs
+
+=== of_match strings actually present in the built Image ===
+  mediatek,mt6765-wdt                  in Image
+  mediatek,mt6765-gce                  (not in Image)
+  mediatek,mt6765-mmc                  in Image
+  mediatek,mt6765-power-controller     in Image
+  mediatek,mt6765-m4u                  in Image
+
+=== cmdq module (CONFIG_MTK_CMDQ=m) ===
+  ls: cannot access 'drivers/mailbox/mtk-cmdq-mailbox.ko': No such file or directory
+  mt6765-gce string: (ko not built by Image dtbs - config has it as =m)
+
+=== force-rebuild dtbs to prove the dtsi set still compiles ===
+    DTC     arch/arm64/boot/dts/mediatek/mt6765-nokia-roo.dtb
+  arch/arm64/boot/dts/mediatek/mt6765-nokia-roo.dts:72.3-27: Warning (gpios_property): /__symbols__:gpio: property size (15) is invalid, expected multiple of 4
+    DTC     arch/arm64/boot/dts/mediatek/dandelion.dtb
+  dtb: 35888 bytes  Dec 12 14:37
+
+=== final git status (drivers only) ===
+   M drivers/iommu/mtk_iommu.c
+   M drivers/mailbox/mtk-cmdq-mailbox.c
+   M drivers/mmc/host/mtk-sd.c
+   A drivers/pmdomain/mediatek/mt6765-pm-domains.h
+   M drivers/pmdomain/mediatek/mtk-pm-domains.c
+   M drivers/watchdog/mtk_wdt.c
+
+=== deliverables ===
+  -rwxrwxrwx 1 root root 18040 Dec 12 14:36 /mnt/e/dandelion-6.12/docs/04-driver-patches.md
+  -rwxrwxrwx 1 root root 20236 Dec 12 14:36 /mnt/e/dandelion-6.12/out/mt6765-driver-only.patch
+  -rwxrwxrwx 1 root root 59339 Dec 12 14:36 /mnt/e/dandelion-6.12/out/mt6765-driver-patches.patch

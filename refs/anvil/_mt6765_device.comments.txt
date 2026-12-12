@@ -1,0 +1,762 @@
+﻿----- BLOCK 1 -----
+# DO NOT enable CONFIG_CHARGER_MT6357. Stock does not build it
+# (factory.config: "# CONFIG_CHARGER_MT6357 is not set", and likewise
+# mt6762_l32_tf_defconfig). The MT6357 PMIC charger block is NOT in this board's
+# battery charge path -- the external Halo HL7005 on i2c6 @0x6a is (see
+# CONFIG_CHARGER_HL7005 below; on stock, primary_chg reads "hl7005").
+#
+# It was briefly enabled here during the charging investigation. It compiled and
+# bound cleanly and made everything LOOK right -- CHG_EN=1, ICHG=1000mA,
+# CV=4200mV in CHR_CON0/CON1 -- while moving no current at all, because those
+# registers drive silicon that is not wired to the pack. Worse, it registered
+# itself as "primary_chg" and squatted the name the HL7005 needs.
+# CONFIG_CHARGER_MT6357 is not set
+----- BLOCK 2 -----
+# sound/soc/mediatek/Makefile only descends into mt6765/, common_int/ and codec/
+# from inside "ifeq ($(CONFIG_MTK_SND_SOC_NEW_ARCH),y)", with the latter two also
+# gated on MTK_SND_SOC_NEW_ARCH_COMMON. Without these two the SND_SOC_MT6765 and
+# SND_SOC_CODEC_MT6357 lines below are inert -- nothing is built and the device
+# comes up with no soundcard at all. Stock 4.19 sets NEW_ARCH=y
+# (k65v1_64_bsp_defconfig:313).
+----- BLOCK 3 -----
+# mgk.config:454 sets this =m, but audio_dsp/ builds nothing here (it needs the
+# ADSP, which is off for bring-up). Left enabled it is actively harmful rather
+# than merely useless: mtk-soc-machine.c:688 compiles the "OFFLOAD" dai_link
+# under IS_ENABLED(CONFIG_SND_SOC_MTK_AUDIO_DSP), so the card would reference a
+# platform driver that never registers and snd_soc_register_card() would defer
+# forever -- no soundcard at all, which is the exact symptom being fixed here.
+# CONFIG_SND_SOC_MTK_AUDIO_DSP is not set
+# Must stay off, and not only because this board has no smart amp. It gates
+# sound/soc/mediatek/common/mtk-sp-spk-amp.o (common/Makefile:23), which
+# EXPORT_SYMBOL(mtk_spk_get_type) at :137 -- the same symbol
+# common_int/mtk-soc-speaker-amp.c:105 already exports. Enabling it builds both
+# and modpost dies with "exported twice", the same failure mode already
+# documented for register_devapc_vio_callback in build.config.anvil. It is
+# select-ed by the other SoCs' SND_SOC_MT67xx symbols, so keep those off too.
+# CONFIG_SND_SOC_MTK_SMART_PHONE is not set
+----- BLOCK 4 -----
+# CONFIG_DEVAPC_MT6768 is not set
+# CONFIG_DEVAPC_MT6789 is not set
+# CONFIG_DEVAPC_MT6833 is not set
+# CONFIG_DEVAPC_MT6853 is not set
+# CONFIG_DEVAPC_MT6855 is not set
+# CONFIG_DEVAPC_MT6873 is not set
+# CONFIG_DEVAPC_MT6879 is not set
+# CONFIG_DEVAPC_MT6893 is not set
+# CONFIG_DEVAPC_MT6895 is not set
+# CONFIG_DEVAPC_MT6983 is not set
+----- BLOCK 5 -----
+# The audsys/camsys/imgsys/mipi0a/mmsys_config/vcodecsys clock providers are
+# ALREADY registered by clk-mt6765.c (CONFIG_COMMON_CLK_MT6765): its
+# of_match_clk_mt6765[] table covers mt6765-apmixedsys, -topckgen, -infracfg,
+# -audsys, -camsys, -imgsys, -mipi0a, -mmsys_config and -vcodecsys, and its
+# gate tables are identical to the standalone clk-mt6765-{audio,cam,img,
+# mipi0a,mm,vcodec}.c files inherited from 4.19.  Enabling the standalone
+# drivers here would (a) double-register of_clk providers on the same nodes
+# and (b) in the mmsys case bind clk-mt6765-mm.c (compatible
+# "mediatek,mt6765-mmsys" in 5.10) to dispsys_config@14000000, which is the
+# node mtk_drm_drv.c needs -> display would break.  Keep them off.
+# Note these symbols are also not wired into drivers/clk/mediatek/Makefile.
+# CONFIG_COMMON_CLK_MT6765_AUDIOSYS is not set
+# CONFIG_COMMON_CLK_MT6765_CAMSYS is not set
+# CONFIG_COMMON_CLK_MT6765_IMGSYS is not set
+# CONFIG_COMMON_CLK_MT6765_MIPI0ASYS is not set
+# CONFIG_COMMON_CLK_MT6765_MMSYS is not set
+# CONFIG_COMMON_CLK_MT6765_VCODECSYS is not set
+# GCESYS has no source file at all (no clk-mt6765-gce.c) and the gce_clk DT
+# node has no consumers.
+# CONFIG_COMMON_CLK_MT6765_GCESYS is not set
+# mfgsys IS a genuinely separate driver: compatible "mediatek,mfgcfg" is not
+# in clk-mt6765.c's match table.  Required by the GPU.  Keep =m.
+----- BLOCK 6 -----
+
+# PMIC family: MT6357 ON
+# NB: there is no CONFIG_SND_SOC_MT6357 symbol in this tree and no
+# sound/soc/codecs/mt6357.c -- only SND_SOC_MT6357_ACCDET exists
+# (sound/soc/codecs/Kconfig:1862). A line for it used to sit here; olddefconfig
+# dropped it silently and it read as if a second codec driver were enabled. The
+# actual PMIC codec is CONFIG_SND_SOC_CODEC_MT6357 (above), which builds
+# sound/soc/mediatek/codec/. ACCDET is already set above too.
+----- BLOCK 7 -----
+
+# PMIC family: everything else OFF (collision prevention)
+# CONFIG_SND_SOC_MT6338_ACCDET is not set
+# CONFIG_SND_SOC_MT6358_ACCDET is not set
+# CONFIG_SND_SOC_MT6359P_ACCDET is not set
+# CONFIG_SND_SOC_MT6366_ACCDET is not set
+# CONFIG_SND_SOC_MT6368_ACCDET is not set
+# CONFIG_SND_SOC_MT6369_ACCDET is not set
+----- BLOCK 8 -----
+# CONFIG_SND_SOC_MT6789_MT6366 is not set
+# CONFIG_MTK_CM_MGR_MT6765 is not set
+
+# CONFIG_COMMON_CLK_MT6833 is not set
+# CONFIG_COMMON_CLK_MT6833_AUDIOSYS is not set
+# CONFIG_COMMON_CLK_MT6833_BUS is not set
+# CONFIG_COMMON_CLK_MT6833_CAM is not set
+# CONFIG_COMMON_CLK_MT6833_I2C is not set
+# CONFIG_COMMON_CLK_MT6833_IMG is not set
+# CONFIG_COMMON_CLK_MT6833_MFG is not set
+# CONFIG_COMMON_CLK_MT6833_MMSYS is not set
+# CONFIG_COMMON_CLK_MT6833_VCODEC is not set
+# CONFIG_COMMON_CLK_MT6855 is not set
+# CONFIG_COMMON_CLK_MT6855_ADSP is not set
+# CONFIG_COMMON_CLK_MT6855_BUS is not set
+# CONFIG_COMMON_CLK_MT6855_CAM is not set
+# CONFIG_COMMON_CLK_MT6855_CAMSYS_MAIN is not set
+# CONFIG_COMMON_CLK_MT6855_IMG is not set
+# CONFIG_COMMON_CLK_MT6855_IMGSYS1 is not set
+# CONFIG_COMMON_CLK_MT6855_IMGSYS2 is not set
+# CONFIG_COMMON_CLK_MT6855_MDPSYS1_CONFIG is not set
+# CONFIG_COMMON_CLK_MT6855_MDPSYS is not set
+# CONFIG_COMMON_CLK_MT6855_MMSYS is not set
+# CONFIG_COMMON_CLK_MT6855_PERI is not set
+# CONFIG_COMMON_CLK_MT6855_VCODEC is not set
+# CONFIG_COMMON_CLK_MT6879 is not set
+# CONFIG_COMMON_CLK_MT6879_ADSP is not set
+# CONFIG_COMMON_CLK_MT6879_BUS is not set
+# CONFIG_COMMON_CLK_MT6879_CAM is not set
+# CONFIG_COMMON_CLK_MT6879_CCU is not set
+# CONFIG_COMMON_CLK_MT6879_IMG is not set
+# CONFIG_COMMON_CLK_MT6879_MDPSYS is not set
+# CONFIG_COMMON_CLK_MT6879_MFG is not set
+# CONFIG_COMMON_CLK_MT6879_MMSYS is not set
+# CONFIG_COMMON_CLK_MT6879_PERI is not set
+# CONFIG_COMMON_CLK_MT6879_VCODEC is not set
+# CONFIG_COMMON_CLK_MT6893 is not set
+# CONFIG_COMMON_CLK_MT6893_APU0 is not set
+# CONFIG_COMMON_CLK_MT6893_APU1 is not set
+# CONFIG_COMMON_CLK_MT6893_APU2 is not set
+# CONFIG_COMMON_CLK_MT6893_APU_CONN is not set
+# CONFIG_COMMON_CLK_MT6893_APU_MDLA0 is not set
+# CONFIG_COMMON_CLK_MT6893_APU_MDLA1 is not set
+# CONFIG_COMMON_CLK_MT6893_APU_VCORE is not set
+# CONFIG_COMMON_CLK_MT6893_AUDIOSYS is not set
+# CONFIG_COMMON_CLK_MT6893_CAMSYS_MAIN is not set
+# CONFIG_COMMON_CLK_MT6893_CAMSYS_RAWA is not set
+# CONFIG_COMMON_CLK_MT6893_CAMSYS_RAWB is not set
+# CONFIG_COMMON_CLK_MT6893_CAMSYS_RAWC is not set
+# CONFIG_COMMON_CLK_MT6893_IMGSYS1 is not set
+# CONFIG_COMMON_CLK_MT6893_IMGSYS2 is not set
+# CONFIG_COMMON_CLK_MT6893_IMP_IIC_WRAP_C is not set
+# CONFIG_COMMON_CLK_MT6893_IMP_IIC_WRAP_E is not set
+# CONFIG_COMMON_CLK_MT6893_IMP_IIC_WRAP_N is not set
+# CONFIG_COMMON_CLK_MT6893_IMP_IIC_WRAP_S is not set
+# CONFIG_COMMON_CLK_MT6893_IPESYS is not set
+# CONFIG_COMMON_CLK_MT6893_MDPSYS is not set
+# CONFIG_COMMON_CLK_MT6893_MFGCFG is not set
+# CONFIG_COMMON_CLK_MT6893_MMSYS is not set
+# CONFIG_COMMON_CLK_MT6893_SCP_ADSP is not set
+# CONFIG_COMMON_CLK_MT6893_VDECSYS is not set
+# CONFIG_COMMON_CLK_MT6893_VDECSYS_SOC is not set
+# CONFIG_COMMON_CLK_MT6893_VENCSYS is not set
+# CONFIG_COMMON_CLK_MT6893_VENCSYS_C1 is not set
+# CONFIG_COMMON_CLK_MT6895 is not set
+# CONFIG_COMMON_CLK_MT6895_ADSP is not set
+# CONFIG_COMMON_CLK_MT6895_BUS is not set
+# CONFIG_COMMON_CLK_MT6895_CAM is not set
+# CONFIG_COMMON_CLK_MT6895_CCU is not set
+# CONFIG_COMMON_CLK_MT6895_IMG is not set
+# CONFIG_COMMON_CLK_MT6895_MDPSYS is not set
+# CONFIG_COMMON_CLK_MT6895_MFG is not set
+# CONFIG_COMMON_CLK_MT6895_MMSYS is not set
+# CONFIG_COMMON_CLK_MT6895_PERI is not set
+# CONFIG_COMMON_CLK_MT6895_VCODEC is not set
+# CONFIG_COMMON_CLK_MT6983 is not set
+# CONFIG_COMMON_CLK_MT6983_ADSP is not set
+# CONFIG_COMMON_CLK_MT6983_CAM is not set
+# CONFIG_COMMON_CLK_MT6983_CCU is not set
+# CONFIG_COMMON_CLK_MT6983_IMG is not set
+# CONFIG_COMMON_CLK_MT6983_IMP_IIC_WRAP is not set
+# CONFIG_COMMON_CLK_MT6983_MDPSYS is not set
+# CONFIG_COMMON_CLK_MT6983_MFG is not set
+# CONFIG_COMMON_CLK_MT6983_MMSYS is not set
+# CONFIG_COMMON_CLK_MT6983_VCODEC is not set
+# CONFIG_GAUGE_MT6983_ALPHA_SUPPORT is not set
+# CONFIG_INTERCONNECT_MTK_MMQOS_MT6855 is not set
+# CONFIG_INTERCONNECT_MTK_MMQOS_MT6893 is not set
+# CONFIG_MTK_CM_MGR_MT6855 is not set
+# CONFIG_MTK_CM_MGR_MT6879 is not set
+# CONFIG_MTK_CM_MGR_MT6893 is not set
+# CONFIG_MTK_CM_MGR_MT6895 is not set
+# CONFIG_MTK_CM_MGR_MT6983 is not set
+# CONFIG_MTK_DCM_MT6833 is not set
+# CONFIG_MTK_DCM_MT6855 is not set
+# CONFIG_MTK_DCM_MT6879 is not set
+# CONFIG_MTK_DCM_MT6895 is not set
+# CONFIG_MTK_DCM_MT6983 is not set
+# CONFIG_MTK_DVFSRC_MET_MT6873 is not set
+# CONFIG_MTK_GPU_MT6789_SUPPORT is not set
+# CONFIG_MTK_GPU_MT6833_SUPPORT is not set
+# CONFIG_MTK_GPU_MT6855_SUPPORT is not set
+# CONFIG_MTK_GPU_MT6879_SUPPORT is not set
+# CONFIG_MTK_GPU_MT6895_SUPPORT is not set
+# CONFIG_MTK_GPU_MT6983_SUPPORT is not set
+# CONFIG_MTK_IMGSENSOR_MT6853 is not set
+# CONFIG_MTK_IMGSENSOR_MT6893 is not set
+# CONFIG_MTK_LPM_MT6855 is not set
+# CONFIG_MTK_LPM_MT6879 is not set
+# CONFIG_MTK_LPM_MT6893 is not set
+# CONFIG_MTK_LPM_MT6895 is not set
+# CONFIG_MTK_LPM_MT6983 is not set
+# CONFIG_MTK_MDP_MT6893 is not set
+# CONFIG_MTK_MDP_MT6983 is not set
+# CONFIG_MTK_QOS_MT6893 is not set
+# CONFIG_MTK_SLBC_MT6893 is not set
+# CONFIG_MTK_SLBC_MT6895 is not set
+# CONFIG_MTK_SLBC_MT6983 is not set
+# CONFIG_MTK_SWPM_MT6855 is not set
+# CONFIG_MTK_SWPM_MT6879 is not set
+# CONFIG_MTK_SWPM_MT6893 is not set
+# CONFIG_MTK_SWPM_MT6895 is not set
+# CONFIG_MTK_SWPM_MT6983 is not set
+# CONFIG_PINCTRL_MT6833 is not set
+# CONFIG_PINCTRL_MT6855 is not set
+# CONFIG_PINCTRL_MT6879 is not set
+# CONFIG_PINCTRL_MT6885 is not set
+# CONFIG_PINCTRL_MT6895 is not set
+# CONFIG_PINCTRL_MT6983 is not set
+# CONFIG_REGULATOR_MT6895_ALPHA_SUPPORT is not set
+# CONFIG_REGULATOR_MT6983_ALPHA_SUPPORT is not set
+# CONFIG_SND_SOC_MT6833 is not set
+# CONFIG_SND_SOC_MT6833_MT6359P is not set
+# CONFIG_SND_SOC_MT6855 is not set
+# CONFIG_SND_SOC_MT6855_MT6369 is not set
+# CONFIG_SND_SOC_MT6879 is not set
+# CONFIG_SND_SOC_MT6879_MT6368 is not set
+# CONFIG_SND_SOC_MT6885 is not set
+# CONFIG_SND_SOC_MT6885_MT6359P is not set
+# CONFIG_SND_SOC_MT6895 is not set
+# CONFIG_SND_SOC_MT6895_MT6368 is not set
+# CONFIG_SND_SOC_MT6983 is not set
+# CONFIG_SND_SOC_MT6983_MT6338 is not set
+# CONFIG_TOUCHSCREEN_MT6895_ALPHA_SUPPORT is not set
+# CONFIG_TOUCHSCREEN_MT6983_ALPHA_SUPPORT is not set
+
+# anvil digitizer: Hynitron CST816D on i2c0 @0x15 (mediatek,cap_touch_cst)
+----- BLOCK 9 -----
+# t-base-tui.ko (CONFIG_TRUSTONIC_TRUSTED_UI) needs tpd_enter_tui/tpd_exit_tui.
+# The goodix drivers used to export them; CST816D does not, so use the generic
+# provider. It is a no-op unless a touch driver calls register_tpd_tui_request().
+----- BLOCK 10 -----
+
+# then consumers of the prior disablements ->
+#
+# CONFIG_MTK_MMINFRA is not set
+# CONFIG_MTK_SWPM_MODULE is not set
+# CONFIG_MTK_SWPM_DBG_COMMON is not set
+# CONFIG_MTK_SWPM_PERF_ARMV8_PMU is not set
+# CONFIG_MTK_SWPM_MT6789 is not set
+# CONFIG_MTK_GPU_SWPM_SUPPORT is not set
+# CONFIG_COMMON_CLK_MTK_FREQ_HOPPING is not set
+
+# anvil has no modem. SPM's sleep/suspend paths call into CCCI behind these
+# three symbols (mtk_sleep_init.c:36-43, common_v0/mtk_spm_suspend.c:313,325),
+# so with them set MTK_INTERNAL_SPM.ko loads and immediately fails:
+#   MTK_INTERNAL_SPM: Unknown symbol ccci_set_spm_mdsrc_cb (err -2)
+#   MTK_INTERNAL_SPM: Unknown symbol exec_ccci_kern_func_by_md_id (err -2)
+#   MTK_INTERNAL_SPM: Unknown symbol mdpm_register_md_status_cb (err -2)
+# Nothing provides them: no ccci/mdpm .ko is shipped, none is loaded, and the
+# symbols are absent from /proc/kallsyms. These gate only eccci/, ccci_util/ and
+# mdpm_v1/ -- all modem-only and all already unused here.
+# CONFIG_MTK_MDPM_LEGACY is not set
+# CONFIG_MTK_ECCCI_DRIVER is not set
+# CONFIG_MTK_CCCI_DEVICES is not set
+
+# CONFIG_MTK_CM_MGR_MT6789 is not set
+# CONFIG_MTK_DCM_MT6789 is not set
+# CONFIG_MTK_LPM_MT6789 is not set
+# CONFIG_MTK_COMBO_CHIP_CONSYS_6789 is not set
+# CONFIG_PINCTRL_MT6789 is not set
+# CONFIG_MTK_GPU_MT6789_SUPPORT is not set
+# CONFIG_SND_SOC_MT6789 is not set
+# CONFIG_COMMON_CLK_MT6789 is not set
+# CONFIG_COMMON_CLK_MT6789_AUDIOSYS is not set
+# CONFIG_COMMON_CLK_MT6789_CAM is not set
+# CONFIG_COMMON_CLK_MT6789_MMSYS is not set
+# CONFIG_COMMON_CLK_MT6789_DISP_DSC is not set
+# CONFIG_COMMON_CLK_MT6789_IMG is not set
+# CONFIG_COMMON_CLK_MT6789_I2C is not set
+# CONFIG_COMMON_CLK_MT6789_IMP_IIC_WRAP_EN is not set
+# CONFIG_COMMON_CLK_MT6789_BUS is not set
+# CONFIG_COMMON_CLK_MT6789_MFG is not set
+# CONFIG_COMMON_CLK_MT6789_VCODEC is not set
+# CONFIG_INTERCONNECT_MTK_MMQOS_MT6789 is not set
+
+# CONFIG_MTK_VOW_SUPPORT is not set
+# SCP (tinysys CM4 coprocessor) -- REQUIRED for sensors, see the sensor block below.
+# Every sensor that worked on stock 4.19 ran over SCP/nanohub; the accel+gyro
+# (QMI8658) is wired to the SCP over SPI and is not reachable from the AP at all.
+# MUST be =m, not =y. Both settings need a source fix, and =m needs the smaller one:
+#
+#  * =y fails to LINK. Built-in code cannot reference symbols from modules, and this
+#    driver uses MTK_AEE_FEATURE=m, MTK_EMI=m and MTK_DVFSRC=m. Making those four
+#    subsystems built-in too cascades far beyond sensors and grows the kernel Image.
+#  * =m fails to COMPILE as shipped: scp_helper.c registers two initcalls
+#    (device_initcall_sync(scp_init) + late_initcall(scp_late_init)) and under
+#    MODULE both expand to module_init(), i.e. "redefinition of 'init_module'".
+#    Fixed in scp_helper.c by chaining the two phases behind IS_MODULE(); the
+#    built-in path there is untouched.
+#
+# SPM is deliberately NOT enabled -- see the weak stubs in scp_dvfs.c for why no
+# buildable SPM variant satisfies this driver on MT6765.
+----- BLOCK 11 -----
+# MT6765's SCP core is an ARM Cortex-M4. scp/Makefile:13-17 descends into cm4/ only
+# when this is set and into rv/ (RISC-V, MT6893/6895) otherwise -- and it is
+# `bool default n`, so omitting it silently builds the WRONG core driver and the
+# coprocessor never boots. cm4/Makefile hardcodes SCP_VERSION := v01, so
+# CONFIG_MTK_TINYSYS_SCP_VERSION is not needed.
+----- BLOCK 12 -----
+# CONFIG_MTK_AUDIODSP_SUPPORT is not set
+# CONFIG_MTK_ADSP_V1 is not set
+# CONFIG_MTK_ADSP_V2 is not set
+# CONFIG_SND_SOC_AW883XX is not set
+# CONFIG_SND_SOC_RT5512 is not set
+# CONFIG_SND_SOC_TFA9874 is not set
+# CONFIG_SND_SOC_CS35L45 is not set
+
+# CONFIG_MTK_ULTRASND_PROXIMITY is not set
+
+# CONFIG_MTK_CONN_SCP is not set
+# CONFIG_MTK_SCP_AUDIO is not set
+# CONFIG_MTK_CONN_SCP is not set
+# MTK_SENSORHUB stays OFF: it belongs to sensors-2.0 (sensor/2.0/sensorhub/Kconfig).
+# This board is sensors-1.0 -- see CONFIG_MTK_SENSOR_ARCHITECTURE below.
+# CONFIG_MTK_SENSORHUB is not set
+# The sensors-1.0 sensorhub (sensors-1.0/sensorHub/Kconfig). Gates
+# sensors-1.0/Makefile's descent into sensorHub/.
+----- BLOCK 13 -----
+
+# Sensors (MTK sensors-1.0, AP-direct i2c -- NOT via the SCP sensorhub).
+#
+# drivers/misc/mediatek/Makefile:104-108 picks the sensor stack with
+#   ifeq ($(subst $(quote),,$(CONFIG_MTK_SENSOR_ARCHITECTURE)), 1.0)
+# and that symbol is a *string* defaulting to "dummy" (mediatek/Kconfig:298), so
+# with it unset the build descended into sensor/ (the 2.0/SCP stack, itself
+# disabled just above) and not one sensor object was ever compiled. That is why
+# every /dev/hwmsensor, /dev/m_*_misc and /dev/sensorlist node was missing and
+# all three i2c clients (1-0018 gsensor, 1-0026 gsensor_1, 1-0048 alsps) sat
+# unbound -- i2c-core creates a client per DT node whether or not a driver
+# exists. Stock 4.19 sets it (k65v1_64_bsp_defconfig:140).
+#
+# These sensors are SCP-HOSTED, not AP-direct. An earlier revision of this file
+# claimed the opposite -- "anvil's stock DT proves AP-direct: an SCP-hosted sensor
+# has no i2c client node at all, and these have reg properties" -- and that
+# inference is BACKWARDS. It cost a full bring-up detour, so concretely:
+#
+#   * alsps@48, gsensor@18 and gsensor_1@26 ARE in the stock DTBO with reg
+#     properties (stock_dtbo.0.dts:1262-1281), but stock 4.19 had
+#     CUSTOM_KERNEL_ALSPS unset, so those three i2c clients were UNBOUND ON STOCK
+#     TOO. They are inert MTK k65v1 EVB reference-board leftovers. i2c-core creates
+#     a client per DT node whether or not any driver exists; their presence proves
+#     nothing about what is fitted.
+#   * i2cdetect -y -r 1 answers at 0x0c ONLY. There is no ALS/PS chip at 0x48 and
+#     no accelerometer at 0x18/0x26.
+#   * The real parts are the AF6133E magnetometer at i2c1 0x0c (PID 0x68, confirmed
+#     live) and the QMI8658 accel+gyro, which is on SPI TO THE SCP and therefore
+#     unreachable from the AP by any means.
+#
+# Confirmed from two independent stock 4.19 artifacts (extract-ikconfig on the
+# shipping boot.img, and strings on the stock kernel binary): stock built
+# accelhub/gyrohub/maghub + nanohub + SCP, and did NOT build alsps at all --
+# m_acc_misc/m_gyro_misc/m_mag_misc present, m_als_misc/m_ps_misc absent.
+----- BLOCK 14 -----
+# No ALS or proximity chip exists on this board. Do NOT re-enable
+# CONFIG_CUSTOM_KERNEL_ALSPS / CONFIG_MTK_STK3X1X_NEW. (For the record, the 5.10
+# stk3x1x is also broken independently: stk3x1x.c:3296 does
+# `client->addr = *hw->i2c_addr;` and get_alsps_dts_func() leaves that zeroed
+# because anvil.dts carries none of the MTK cust properties, so it addresses slave
+# 0x00 -- the literal "addr: 0, transfer ACK error" in dmesg. Dead code either way.)
+#
+# Each hub needs BOTH its class symbol (gates the directory in
+# sensors-1.0/Makefile) and its hub symbol (gates the hub/ subdir in the class
+# Makefile). Setting only one silently builds nothing.
+----- BLOCK 15 -----
+# Uncalibrated gyro (type 16) is advertised by libsensor_custom regardless, and
+# AOSP SensorFusion binds to it in preference to the calibrated gyro
+# (SensorFusion.cpp:56-67). Without these it cannot be activated -- no
+# <sysfs>/fusionbatch -- so gravity/linear-accel/game-RV never initialise.
+----- BLOCK 16 -----
+# Bring-up aid: lets i2cdetect/i2cget probe the bus directly. This is what
+# identified the AF6133E magnetometer -- `i2cget -y 1 0x0c 0x00` returns 0x68,
+# matching AF6133E_PID (af6133e.h:33) -- and what proved 0x18/0x26/0x48 are empty.
+# Keep it until the sensor stack is signed off.
+# Built in rather than =m: as a module it also has to be staged into
+# BOARD_VENDOR_KERNEL_MODULES and modprobed, and there is no /dev/i2c-* without
+# it. =y keeps the diagnostic self-contained.
+----- BLOCK 17 -----
+# anvil has no camera -- the only optical part is the VL53L4CD ToF sensor.
+# mgk.config:250 leaves CONFIG_MTK_IMGSENSOR=m, with an MT6853 platform variant
+# at :252 that is not even this SoC, and no imgsensor .ko has ever been shipped
+# to /vendor/lib/modules or named in a module list. Turning it off makes the
+# board fact explicit and drops an unbuilt module. Verified to have no other
+# consumer: nothing selects MTK_IMGSENSOR, the sibling platform symbols are
+# already off (:226-227), and CONFIG_MTK_V4L2_IMGSENSOR is a separate symbol.
+# CONFIG_MTK_IMGSENSOR is not set
+
+# ==== SVS / EEM (PTPOD) ===================================================
+# Per-chip voltage scaling. Verified on hardware 2026-08-17: the CPU OPP table
+# is recalibrated from the efuse, dropping the L cluster from 1.2000V to
+# 0.9875V at 2.2GHz (-212mV) and from 0.850V to 0.78125V at 1.75GHz. Dynamic
+# power goes as V^2, so that is ~32% at the top OPP.
+#
+# Dependency chain, all four required for eem to link and load:
+#   MTK_PTPOD_LEGACY -> eem needs tscpu_get_temp_by_bank (thermal),
+#                       upower_update_volt_by_eem (upower, unguarded #if 1),
+#                       mt_spower_get_leakage (leakage tables), and PPM.
+#
+# Getting here needed three fixes, all in this tree -- see the SVS section of
+# todo.md for the measurements:
+#   1. ppm_v3/inc/mtk_ppm_platform_6765.h defined weak function BODIES in a
+#      header. Under GKI 2.0 every including module linked its own copy
+#      returning 0 rather than importing the real exported symbol, so EEM read
+#      Vproc as 0 and volt_2_eem(0) = 0x0068DB3C could never equal VBOOT 0x30.
+#   2. eem_v2/common_v2/mtk_eem.c overrode the ptpod fix-index callback with a
+#      ppm_v3 helper that branches on the stubbed mt_cpufreq_get_cpu_level(),
+#      pinning 850mV instead of VBOOT's 800mV.
+#   3. The 5.10 port flipped the EEM IRQ to IRQF_TRIGGER_HIGH where 4.19 and
+#      mt6765.dts both say LOW, so the handler never saw a real assertion.
+#
+# Dependency chain, all four required for eem to link and load:
+#   MTK_PTPOD_LEGACY -> eem needs tscpu_get_temp_by_bank (thermal),
+#                       upower_update_volt_by_eem (upower, unguarded #if 1),
+#                       mt_spower_get_leakage (leakage tables), and PPM.
+# mediatek_eem.ko is SHIPPED but kept OUT of the modprobe list -- load it by
+# hand so a hang costs a reboot, not an unbootable image.
+----- BLOCK 18 -----
+
+# Ozobot RGB status LED (software PWM over red/green/blue GPIOs)
+
+# Ozobot board-control GPIOs: /dev/gpioN for the sensor-board and IR-board
+# power rails, MCU resets and ToF shutdown. Ozodev opens these by path.
+----- BLOCK 19 -----
+
+# Ozobot board comms: WK2xxx SPI-UART bridge on spi3, /dev/ozodev0..3.
+# This is the channel Ozodev uses to talk to the sensor and IR boards.
+----- BLOCK 20 -----
+
+# Ozobot ToF: ST VL53L4CD on i2c3 @0x29, /dev/stmvl53l4cd.
+# Thin i2c passthrough for the ozotof daemon.
+----- BLOCK 21 -----
+
+# anvil charger: Halo HL7005 on i2c6 @0x6a, registered as "primary_chg".
+# Confirmed from the stock dtbo (fragment@89, compatible "halo,hl7005") and the
+# 4.19 device defconfig mt6762_l32_tf_defconfig:517 CONFIG_CHARGER_HL7005=y.
+# Without it mtk_charger.c:charger_init_algo() never finds primary_chg and the
+# charging stack retries forever.
+----- BLOCK 22 -----
+
+# Multi-Core Deep Idle. Without it the CPU never leaves WFI: every deeper state
+# (MCDI_CPU/MCDI_CLUSTER/SODI/SODI3/DPIDLE/SUSPEND) shows usage=0, because
+# mt6765.dts gives them entry-latency-us = <3000000000> and the menu governor
+# discards anything above the PM-QoS ceiling without evaluating it. Stock 4.19
+# spends 83% of idle time in MCDI; we spend 0%.
+#
+# NOTE: this is an idle-power item ONLY. The claim that it also blocks charging
+# was measured on 2026-08-13 and is WRONG -- the charge/temperature duty cycle is
+# driven by charge current, not by idle draw. See todo.md P0 for the numbers.
+#
+# That DT latch is deliberate and MUST NOT be edited by hand: editing it was
+# tried on 2026-08-07 and hard-hangs at ~2.086s mid-inet6_init with a secondary
+# CPU stuck in PSCI CPU_SUSPEND. mcdi/common_v2/mtk_mcdi_state.c:249-276 is what
+# rewrites those latencies at runtime once this driver loads. Stock 4.19 never
+# used the DT idle-states at all -- its states came from a static table in the
+# built-in mtk_acao driver -- so copying stock's latencies into the DT copies
+# numbers stock itself never honoured into a driver that honours them literally.
+#
+# The 2026-08-13 record that enabling MEDIATEK_MCDI "DOES NOT LINK because
+# spm/common/ has no Makefile and no obj- rule anywhere" was WRONG. spm/common/
+# is compiled by spm/common_v0/Makefile:57-72 via ../common/*.o, and
+# spm/Makefile:4 wires common_v0/ to CONFIG_MTK_SPM_V0 -- whose Kconfig help
+# (spm/Kconfig:9-14) says it is the MT6765 variant. Five of the six undefined
+# symbols come from there; the sixth, mtk_enter_idle_state, is not in spm/ at all
+# but in cpuidle/mtk_cpuidle.c:312 under CONFIG_MEDIATEK_CPUIDLE. All six are
+# EXPORT_SYMBOL'd. This tree's own MT6765 reference defconfig sets exactly this
+# trio (k62v1_64_bsp_k510_defconfig:30,32,33,93).
+#
+# All three are =m and nothing built-in selects them, so vmlinux is unchanged and
+# the .ko can be insmod'ed on a running device -- test that way FIRST, because a
+# bad deep-idle entry hangs the box and insmod costs a reboot, not a reflash.
+----- BLOCK 23 -----
+
+# MTK_SPM_V0 collides with the LPM module at modpost -- both export
+# mtk_lp_sysfs_entry_func_create (spm/common/mtk_idle_fs/mtk_lp_sysfs.c:30 and
+# lpm/mtk_lpm_fs/):
+#   FATAL: modpost: .../MTK_INTERNAL_SPM: 'mtk_lp_sysfs_entry_func_create'
+#   exported twice. Previous export was in .../lpm/mtk-lpm.ko
+# mtk-lpm.ko is dead weight here: every LPM platform in-tree is 6983/6893/6879/
+# 6895/6855/6789, there is no CONFIG_MTK_LPM_MT6765, and the module is in no
+# module list and has never been on the device. Drop it rather than renaming a
+# vendor symbol.
+# CONFIG_MTK_LOW_POWER_MODULE is not set
+
+# ...and SPM_V0's idle paths call the "power golden setting" dumpers
+# (mt_power_gs_t_dump_sodi3/dpidle/suspend, _golden_read_reg), which live in
+# power_gs_v1/ behind this symbol. The MT6765 reference defconfig pairs the two
+# on adjacent lines (k62v1_64_bsp_k510_defconfig:93,94), so this is intended.
+----- BLOCK 24 -----
+
+# Connectivity: only the 6765 CONNSYS platform belongs in wmt_drv.ko. 6833/6855
+# leak in from mgk.config / entry_level.config and pull mt6833.o+mt6855.o into
+# the module; mt6833.c:2130 calls get_smem_phy_start_addr(), which is the only
+# ccci symbol wmt_drv references and drags in a ccci_md_all dependency chain.
+# mt6765.o is added unconditionally via CONNSYS_PLATFORM, so nothing is lost.
+# CONFIG_MTK_COMBO_CHIP_CONSYS_6833 is not set
+# CONFIG_MTK_COMBO_CHIP_CONSYS_6855 is not set
+
+# CPU DVFS. The MT6765 driver was already in-tree but unbuilt: its Kconfig entry
+# depends on MEDIATEK_CPU_DVFS, which was unset, so kconfig dropped the child
+# symbol entirely and the device had no cpufreq policy at all.
+----- BLOCK 25 -----
+# MT6765 CPU DVFS is SSPM-hybrid only and the makefiles select the v0 IPI API
+# (cpufreq_v2/src/Makefile:89-91 -> -DUSE_SSPM_VER_V1). V3 is the SCMI/mt6789
+# variant and cannot even probe here: sspm/v3/sspm_helper.c:158 wants a
+# "mbox_share" reg-name that mt6765.dts does not provide.
+----- BLOCK 26 -----
+# CONFIG_MTK_TINYSYS_SSPM_V3 is not set
+# MT6765 has no MCUPM hardware, and with USE_SSPM_VER_V1 defined
+# mtk_cpufreq_hybrid.c:1039 takes the MCUPM branch while the include block at
+# :50-63 only pulls mcupm_ipi_id.h when V1/V2 are NOT defined -> build failure.
+# CONFIG_MTK_TINYSYS_MCUPM_SUPPORT is not set
+
+# gen4m keys CFG_MTK_MDDP_SUPPORT off this (wlan/core/gen4m/Makefile:549), which
+# pulls in mddp_drv_attach/detach and mtk_ccci_register_md_state_cb. The latter
+# is exported from the modem stack (eccci/fsm/ccci_fsm.c -> ccci_md_all.ko),
+# which this board does not load -- it has no modem, and MTK_ECCCI_CCIF is off.
+# Stock's 6765 build had MDDP off for the same reason.
+# CONFIG_MTK_MDDP_SUPPORT is not set
+
+# cfg80211 built in, not a module. wlan_drv_gen4m needs it, and stock 4.19 had it
+# built into the kernel (there is no cfg80211.ko anywhere in the stock vendor
+# dump, yet stock's wlan_drv_gen4m.ko has ~30 undefined cfg80211_* symbols).
+# As a module it would have to be insmod'd from /vendor before wlan_drv_gen4m,
+# which init.wlan_drv.rc does not do -- gen4m then fails with
+# "Unknown symbol cfg80211_classify8021d".
+----- BLOCK 27 -----
+
+# LTO / CFI: keep off.
+#
+# gki_defconfig:97-98 asks for CONFIG_LTO_CLANG_FULL=y and CONFIG_CFI_CLANG=y,
+# but the out-of-tree ~/bringup/mkimg.sh build never got them: CONFIG_HAS_LTO_CLANG
+# probes for llvm-nm/llvm-ar/ld.lld, that probe failed in the host environment, and
+# the choice silently fell back to CONFIG_LTO_NONE. Every kernel verified on this
+# device so far was therefore built without LTO and without CFI.
+#
+# Building inside the AOSP container the probe succeeds, so the request would take
+# effect for the first time. That is a real functional change -- different codegen,
+# a different vermagic/KMI (breaking any module built elsewhere), much slower builds,
+# and CFI routinely trips the out-of-tree MediaTek drivers this tree is full of.
+# Pin it to the known-good setting here; turning LTO/CFI on is worth doing, but as
+# its own change with its own hardware verification.
+----- BLOCK 28 -----
+# CONFIG_LTO_CLANG_FULL is not set
+# CONFIG_LTO_CLANG_THIN is not set
+# CONFIG_CFI_CLANG is not set
+
+# The default 128KB (LOG_BUF_SHIFT=17) wraps well before adb is up -- SELinux
+# audit spam alone rolls the ring past the whole display/IRQ bring-up sequence,
+# which made the early-boot DSI IRQ storm impossible to observe. 2MB keeps the
+# full boot readable via dmesg after the device comes up.
+----- BLOCK 29 -----
+
+# Lessons from the audio slab-corruption hunt (root-caused: the accdet
+# "Headset Jack" registration racing accdet's already-live threaded IRQs; see
+# sound/soc/mediatek/common_int/mtk-soc-machine.c and todo.md). Recorded because
+# each of these cost a flash cycle to learn:
+#   * SLUB_DEBUG_ON HIDES that class of bug -- it moves the freepointer out of
+#     the object body, so a small stray write stops landing on a freelist entry
+#     and the device simply stops crashing. A forced scan of all 236 caches
+#     (echo 1 > /sys/kernel/slab/*/validate) was clean on a boot where the fault
+#     had not fired, which proves nothing either way.
+#   * DEBUG_OBJECTS{,_FREE,_TIMERS,_WORK,_RCU_HEAD} and DEBUG_LIST were clean, so
+#     it was not a freed-with-armed-timer / queued-work / list bug.
+#   * KFENCE at 1ms sampling with a 16383-object pool never sampled the victim.
+#   * KASAN_GENERIC DOES NOT FIT: +4.4MB on Image.gz (16.3 -> 20.7MB) puts
+#     boot.img at 37894144 against a 33484800 partition. The ramdisk is already
+#     trimmed (display/GPU live in /vendor for the same reason). Do not retry
+#     without a bigger boot partition.
+#   * CONFIG_KASAN_HW_TAGS=y in gki_defconfig is INERT here -- it needs ARMv8.5
+#     MTE and this is a Cortex-A53 (ARMv8.0). The bootloader also passes
+#     stack_depot_disable=on.
+#   * What actually worked: bisect on hardware, and measure a RATE over >=9 boots
+#     rather than trusting a single boot. The fault fired ~55% of boots, so one
+#     clean boot is meaningless -- that mistake invalidated an entire bisect.
+# ===========================================================================
+
+# Notes from the slab-corruption hunt (todo.md), kept because they are easy to
+# get wrong twice. The diagnostic options themselves have been reverted -- they
+# cost memory and boot time and must not ship. To bring them back:
+#   CONFIG_SLUB_DEBUG_ON=y + CONFIG_DEBUG_LIST=y for redzones/poison and
+#   per-object alloc/free stacks; CONFIG_DEBUG_OBJECTS{,_FREE,_TIMERS,_WORK}=y to
+#   catch freeing an object with an armed timer or queued work;
+#   CONFIG_KFENCE_SAMPLE_INTERVAL=1 (gki_defconfig's 500ms almost never coincides
+#   with a specific corruption); and temporarily unset CONFIG_PANIC_ON_OOPS so the
+#   box survives the report and it can be read over adb instead of being truncated
+#   into pstore -- put that one back to =y before shipping.
+# CONFIG_KASAN_HW_TAGS=y in gki_defconfig is INERT on this SoC: it needs ARMv8.5
+# MTE and MT6765 is Cortex-A53 (ARMv8.0). Do not expect KASAN to catch anything
+# here. The bootloader also passes stack_depot_disable=on.
+
+# ===========================================================================
+# Boot time: hardware-accelerated SHA-1
+# ===========================================================================
+# dm-verity on /system and /product uses SHA-1, and this kernel only had the
+# generic C implementation, so every 4K block read from those partitions was
+# hashed in software during boot:
+#   device-mapper: verity: sha1 using implementation "sha1-generic"   <- /system
+#   device-mapper: verity: sha256 using implementation "sha256-ce"    <- /vendor
+# gki_defconfig:92 sets CONFIG_CRYPTO_SHA2_ARM64_CE=y but nothing anywhere in the
+# four merged fragments set the SHA-1 equivalent, hence the asymmetry.
+#
+# The CPU has the extensions (/proc/cpuinfo Features: ... sha1 sha2 ...) and
+# CONFIG_KERNEL_MODE_NEON=y, which is all arch/arm64/crypto/Kconfig requires.
+# sha1-ce registers with cra_priority 200 vs sha1-generic's 100, and dm-verity
+# allocates with crypto_alloc_ahash(alg, 0, 0) -- mask 0 -- so it picks the
+# highest-priority implementation automatically. =y not =m: verity runs before
+# /vendor is mounted.
+#
+# The primary fix is on the Android side -- /system and /product now request
+# sha256 (device/ozobot/anvil/BoardConfig.mk), matching vendor and using the
+# already-present sha256-ce. This is kept as defence in depth so anything else
+# on the device asking for "sha1" also gets the accelerated path.
+----- BLOCK 30 -----
+
+# anvil has no Type-C / TCPC chip. Leaving TCPC_CLASS=m (from mgk.config) made
+# extcon-mtk-usb compile its #if IS_ENABLED(CONFIG_TCPC_CLASS) paths, so the
+# module failed to load with "Unknown symbol tcpc_dev_get_by_name" etc -- the
+# provider tcpc_class.ko is not shipped, and shipping it would drag in
+# pd_dbg_info for hardware that does not exist. Verified only extcon-mtk-usb
+# imports tcpc symbols, and CONFIG_TCPC_CLASS gates just typec/tcpc/.
+# extcon's charger-power-supply path, which is the one anvil needs, is
+# unconditional and unaffected.
+# CONFIG_TCPC_CLASS is not set
+
+# Android 17's platform BPF loader (/system/bin/bpfloader, Rust + libbpf-rs) is
+# CO-RE based, and this kernel shipped without BTF, so /sys/kernel/btf/vmlinux
+# does not exist. system/bpfprogs/timeInState.c declares
+#   struct task_struct { pid_t pid; } __attribute__((preserve_access_index));
+# and does BPF_CORE_READ(p, pid) in its raw_tp/sched_process_free program -- one
+# single CO-RE relocation. libbpf cannot resolve it without kernel BTF and
+# aborts the ENTIRE object, which is why all 15 of timeInState's maps were
+# missing rather than one program being broken:
+#   libbpf: kernel BTF is missing at '/sys/kernel/btf/vmlinux', was
+#           CONFIG_DEBUG_INFO_BTF enabled?
+#   libbpf: failed to load object '.../cputimeinstate/timeInState.bpf'
+# (reproduce on-device with: bpftool -d prog load \
+#    /system/etc/bpf/cputimeinstate/timeInState.bpf /sys/fs/bpf/tis_test)
+#
+# Consequence was no per-uid CPU time-in-state: zero ",l,ctf," rows and
+# "pwi,cpu,0,0,0,0" in `dumpsys batterystats --checkin`, i.e. no CPU power
+# attribution at all -- the primary instrument for the 8 h battery target.
+# Note per-uid user/system CPU time was NEVER affected; that comes from
+# /proc/uid_cputime, not from BPF.
+#
+# Costs, all measured on this tree rather than estimated:
+#   .BTF section          4,235,278 B, alloc+readonly, resident forever
+#   Image.gz growth       ~1.36 MB  (15,331,605 -> ~16.69 MB)
+#   boot.img headroom     2,011,136 B -> ~650 KB of the 32 MiB partition
+# pahole v1.19 ships in BUILDTOOLS_PREBUILT_BIN and is already on the kernel
+# build PATH via _setup_env.sh PREBUILTS_PATHS; scripts/pahole-flags.sh adds
+# --skip_encoding_btf_vars for 1.18-1.21, so the zero-sized per-CPU var bug is
+# already handled. Verified: pahole -J succeeds on this exact vmlinux.
+# CONFIG_DEBUG_INFO_BTF_MODULES does not exist in 5.10, so vendor .ko files and
+# the KMI are untouched.
+----- BLOCK 31 -----
+
+# Restore the stock 4.19 workqueue power default, lost in the migration.
+#
+# This is a REGRESSION RESTORE, not a new lever: kernel-4.19's
+# mt6762_l32_tf_defconfig:50 has CONFIG_WQ_POWER_EFFICIENT_DEFAULT=y, and so does
+# essentially every other MTK 4.19 defconfig in that BSP (k62v1, k68v1, k6833,
+# k6853, ... 50+ of them). gki_defconfig leaves it at its upstream "default n",
+# nothing later turns it back on, and the built .config had
+# "# CONFIG_WQ_POWER_EFFICIENT_DEFAULT is not set" with the live
+# /sys/module/workqueue/parameters/power_efficient reading N.
+#
+# With it off, every workqueue created WQ_POWER_EFFICIENT stays per-cpu, so each
+# queued item wakes the specific CPU it was queued on rather than being routed to
+# an unbound pool on a CPU that is already awake. That is the wrong default for a
+# board measuring ~1770 interrupts/s with the screen off, where wake RATE -- not
+# CPU seconds -- is what keeps MCDI/SODI from holding idle residency.
+#
+# "depends on PM" only, so there is no dependency risk here, and this is the last
+# fragment merged (see build.config.anvil) so nothing downstream can drop it.
+# Equivalent to booting with workqueue.power_efficient=1; done as a config so it
+# does not consume kernel cmdline, and because it is what stock shipped.
+#
+# Costs a small amount of cache locality by design. Estimated 1-5 mA.
+----- BLOCK 32 -----
+
+# Actually give the device the zram it has been configured for since day one.
+#
+# Everything around zram was already in place and it has never once worked:
+#   /vendor/etc/fstab.enableswap        "/dev/block/zram0 none swap defaults zramsize=75%"
+#   /vendor/etc/init/hw/init.ago.rc:16  "swapon_all /vendor/etc/fstab.enableswap"
+#   ro.config.low_ram                   true
+# but VERIFIED on device: /proc/swaps is EMPTY and /dev/block/zram0 does not
+# exist at all. mgk.config:554 sets CONFIG_ZRAM=m and ZSMALLOC=m, and neither
+# module is in BOARD_VENDOR_KERNEL_MODULES nor in any modules.load -- built,
+# shipped nowhere, loaded by nothing. The migration's signature failure again:
+# the feature is fully wired and the gate that builds it in was never set.
+# swapon_all then fails silently against a device node that isn't there, so the
+# only symptom is LMK killing apps earlier than it should.
+#
+# BUILT-IN (=y) RATHER THAN SHIPPED AS MODULES, DELIBERATELY. The vendor modprobe
+# is one `exec_background` invocation at early-init, i.e. asynchronous, while
+# swapon_all runs at post-fs-data. Shipping zram.ko would make swap availability
+# a race between those two, and a lost race is again silent. Built-in, zram0
+# exists before init runs and there is nothing to order.
+#
+# lz4 is what init.ago.rc selects (`write /sys/block/zram0/comp_algorithm lz4`)
+# and CONFIG_CRYPTO_LZ4/LZ4_COMPRESS are already =y, so the backend is present.
+#
+# Costs boot.img space; there was 647168 bytes of headroom before this. CHECK IT
+# after building.
+----- BLOCK 33 -----
+
+# Act on a detected hung task instead of just logging it.
+#
+# CONFIG_DETECT_HUNG_TASK=y is already set, so the kernel ALREADY notices a task
+# stuck uninterruptible past the timeout -- and then does nothing but print. With
+# BOOTPARAM_HUNG_TASK_PANIC unset, `hung_task_panic` reads 0 at runtime and a
+# wedged device stays wedged until a customer long-presses power, which also
+# destroys the ramoops and any chance of a post-mortem.
+#
+# This is not hypothetical on anvil: the eMMC-timeout failure recorded in
+# init.project.rc left zygote64 in D state forever with Android never coming up.
+# Panicking there is strictly better -- `panic=-1` (CONFIG_PANIC_TIMEOUT=-1) and
+# PANIC_ON_OOPS=1 are already set, so it reboots immediately AND leaves a
+# console-ramoops behind to read afterwards.
+#
+# Note the effective timeout is 720 s at runtime (something raises it from the
+# CONFIG_DEFAULT_HUNG_TASK_TIMEOUT=120 built in here), but a long timeout does NOT
+# rule out false positives: a vendor kernel thread that idles in uninterruptible
+# sleep trips it on an otherwise healthy device (the SSPM CPU-DVFS log receiver
+# did, now fixed to an interruptible wait). Any new vendor thread MUST NOT idle in
+# D state.
+#
+# NOT enabling CONFIG_SOFTLOCKUP_DETECTOR alongside it, deliberately: it arms a
+# per-CPU periodic watchdog timer, which is exactly the kind of idle wake source
+# just removed from this device. It catches
+# a different failure (CPU spinning with interrupts on) than DETECT_HUNG_TASK
+# (task blocked in D state); revisit only if that failure is actually observed.
+----- BLOCK 34 -----
+
+# /dev/watchdog is handed to AOSP's watchdogd (system/etc/init/init.anvil.watchdog.rc)
+# so a starved userspace stops the kicks and the SoC resets. Until now the kernel fed
+# it forever -- watchdog_need_worker() pings whenever WDOG_HW_RUNNING is set and
+# nothing has opened the device -- so a wedged userspace was never recovered.
+#
+# NOWAYOUT so that losing the daemon reboots rather than silently reverting to the
+# old behaviour. Shutdown is unaffected: mtk_wdt calls watchdog_stop_on_reboot() and
+# watchdog_reboot_notifier() invokes wdd->ops->stop() directly, bypassing the
+# watchdog_stop() that nowayout blocks. Suspend is unaffected for the same reason
+# (mtk_wdt_suspend calls mtk_wdt_stop() itself).
+#
+# SYSFS purely for /sys/class/watchdog/watchdog0/bootstatus -- without it a returned
+# field unit cannot tell us whether the watchdog reset it or a customer long-pressed
+# power. It adds attributes only, no timer, so it does not reintroduce a wake source.
+# The WUSB3801 CC controller's ROLE strap pin is unconnected on this board, so
+# CONTROL0 latches non-deterministically at power-on and can come up sink-only --
+# in which case the part never drives IDDIG and USB host silently never works.
+# Built in rather than =m so it cannot be missed by the ship-and-load pair.

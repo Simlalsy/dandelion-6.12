@@ -1,0 +1,2339 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Ozobot Anvil (MT6765) board overlay.
+ *
+ * Reconstructed from the stock 4.19 dtbo (see ~/bringup/stock_dtbo). Numeric
+ * phandles were resolved back to symbolic &label references; fragment numbering
+ * is kept identical to the stock overlay so the two can still be diffed.
+ *
+ * Fragments deliberately omitted from the stock set:
+ *   fragment@0   lcm reset pinctrl: 5.10 panel owns GPIO45 via reset-gpios
+ *   fragment@1   lcm reset pinctrl states (paired with fragment@0)
+ *   fragment@2   stale stock LCM atags in /chosen (nt35695B); LK fills these at boot
+ *   fragment@75  dsi_te: base keeps it disabled and display works without TE
+ *   fragment@76  main_pmic: base already sets a 5-cell interrupts property
+ *   fragment@83, @86-88  kd_camera_hw1 / camera_af_hw_node supplies, pinctrl and
+ *                sensor list: the board has no camera and no camera driver
+ *
+ * The camera sensor, EEPROM, AF and CCU i2c clients of the stock overlay are
+ * dropped from fragments @61, @63 and @65 for the same reason.
+ */
+/dts-v1/;
+/plugin/;
+
+/ {
+
+	fragment@100 {
+		target-path = "/";
+
+		__overlay__ {
+			model = "Ozobot Anvil";
+		};
+	};
+
+
+
+
+	fragment@3 {
+		target = <&odm>;
+
+		__overlay__ {
+
+			led0: led@0 {
+				compatible = "mediatek,red";
+				led_mode = <0x00>;
+				data = <0x01>;
+				pwm_config = <0x00 0x00 0x00 0x00 0x00>;
+			};
+
+			led1: led@1 {
+				compatible = "mediatek,green";
+				led_mode = <0x00>;
+				data = <0x01>;
+				pwm_config = <0x00 0x00 0x00 0x00 0x00>;
+			};
+
+			led2: led@2 {
+				compatible = "mediatek,blue";
+				led_mode = <0x00>;
+				data = <0x01>;
+				pwm_config = <0x00 0x00 0x00 0x00 0x00>;
+			};
+
+			led3: led@3 {
+				compatible = "mediatek,jogball-backlight";
+				led_mode = <0x00>;
+				data = <0x01>;
+				pwm_config = <0x00 0x00 0x00 0x00 0x00>;
+			};
+
+			led4: led@4 {
+				compatible = "mediatek,keyboard-backlight";
+				led_mode = <0x00>;
+				data = <0x01>;
+				pwm_config = <0x00 0x00 0x00 0x00 0x00>;
+			};
+
+			led5: led@5 {
+				compatible = "mediatek,button-backlight";
+				led_mode = <0x00>;
+				data = <0x01>;
+				pwm_config = <0x00 0x00 0x00 0x00 0x00>;
+			};
+
+			led6: led@6 {
+				compatible = "mediatek,lcd-backlight";
+				led_mode = <0x05>;
+				data = <0x01>;
+				pwm_config = <0x00 0x03 0x00 0x00 0x00>;
+			};
+
+			/*
+			 * No gpio-keys node: GPIO7 is the sensor MCU's BOOT0 strap
+			 * (J5001 pin 8), owned by ozobot_gpio as /dev/gpio7, not an
+			 * input. Dock power is sensed on GPIO3 (CHG_DETECT_SUB) by the
+			 * hl7005 node.
+			 */
+		};
+	};
+
+	fragment@4 {
+		target = <&cust_accel_mir3da>;
+
+		__overlay__ {
+			i2c_num = <0x01>;
+			i2c_addr = <0x18 0x00 0x00 0x00>;
+			direction = <0x05>;
+			power_id = <0xffff>;
+			power_vol = <0x00>;
+			firlen = <0x00>;
+			is_batch_supported = <0x00>;
+		};
+	};
+
+	fragment@5 {
+		target = <&cust_accel_stk8bxx>;
+
+		__overlay__ {
+			i2c_num = <0x01>;
+			i2c_addr = <0x4c 0x00 0x00 0x00>;
+			direction = <0x05>;
+			power_id = <0xffff>;
+			power_vol = <0x00>;
+			firlen = <0x00>;
+			is_batch_supported = <0x00>;
+		};
+	};
+
+	fragment@6 {
+		target = <&i2c1>;
+
+		__overlay__ {
+		};
+	};
+
+	fragment@7 {
+		target = <&i2c3>;
+
+		__overlay__ {
+
+			stmvl53l4cd@52 {
+				compatible = "st,stmvl53l4cd";
+				reg = <0x29>;
+				pwr-gpio = <&pio 0x1c 0x00>;
+				rst-gpio = <&pio 0x66 0x01>;
+				irq-gpio = <&pio 0x62 0x02>;
+				status = "okay";
+			};
+
+			ext_buck_lp4@57 {
+				regulator-name = "ext_buck_vdd2";
+				regulator-min-microvolt = <0x493e0>;
+				regulator-max-microvolt = <0x13d620>;
+				vsel_pin = <0x00>;
+			};
+
+			ext_buck_lp4x@50 {
+				regulator-name = "ext_buck_vddq";
+				regulator-min-microvolt = <0x493e0>;
+				regulator-max-microvolt = <0x13d620>;
+				vsel_pin = <0x01>;
+			};
+		};
+	};
+
+	fragment@8 {
+		target = <&i2c6>;
+
+		__overlay__ {
+
+			ext_buck_vgpu@55 {
+				regulator-name = "ext_buck_vgpu";
+				regulator-min-microvolt = <0x493e0>;
+				regulator-max-microvolt = <0x13d620>;
+				vsel_pin = <0x02>;
+			};
+
+			wusb3801@60 {
+				compatible = "mediatek,wusb3801x";
+				reg = <0x60>;
+				wusb3801x,irq-gpio = <&pio 0x0a 0x00>;
+				status = "okay";
+			};
+		};
+	};
+
+	fragment@9 {
+		target = <&pio>;
+
+		__overlay__ {
+
+			consys_pins_default: consys_default {
+			};
+
+			gpslna_pins_init: gpslna@0 {
+
+				pins_cmd_dat {
+					pinmux = <0x800>;
+					slew-rate = <0x00>;
+					bias-disable;
+					output-low;
+				};
+			};
+
+			gpslna_pins_oh: gpslna@1 {
+
+				pins_cmd_dat {
+					pinmux = <0x800>;
+					slew-rate = <0x01>;
+					output-high;
+				};
+			};
+
+			gpslna_pins_ol: gpslna@2 {
+
+				pins_cmd_dat {
+					pinmux = <0x800>;
+					slew-rate = <0x01>;
+					output-low;
+				};
+			};
+		};
+	};
+
+	fragment@10 {
+		target = <&consys>;
+
+		__overlay__ {
+			pinctrl-names = "default", "gps_lna_state_init", "gps_lna_state_oh", "gps_lna_state_ol";
+			pinctrl-0 = <&consys_pins_default>;
+			pinctrl-1 = <&gpslna_pins_init>;
+			pinctrl-2 = <&gpslna_pins_oh>;
+			pinctrl-3 = <&gpslna_pins_ol>;
+			status = "okay";
+		};
+	};
+
+	fragment@11 {
+		target = <&keypad>;
+
+		__overlay__ {
+			pinctrl-names = "default";
+			pinctrl-0 = <&kpd_pins_default>;
+		};
+	};
+
+	fragment@12 {
+		target = <&pio>;
+
+		__overlay__ {
+
+			kpd_pins_default: kpdgpiodefault {
+
+				pins_cmd_dat {
+					pinmux = <0x5d01>;
+					bias-pull-up = <0x66>;
+					output-low;
+					input-schmitt-enable;
+				};
+			};
+		};
+	};
+
+	fragment@13 {
+		target = <&accdet>;
+
+		__overlay__ {
+			accdet-mic-vol = <0x06>;
+			headset-mode-setting = <0x500 0x500 0x01 0x1f0 0x800 0x800 0x20 0x44>;
+			accdet-plugout-debounce = <0x01>;
+			accdet-mic-mode = <0x01>;
+			headset-eint-level-pol = <0x08>;
+			headset-three-key-threshold = <0x00 0x50 0xdc 0x190>;
+			headset-three-key-threshold-CDD = <0x00 0x79 0xc0 0x258>;
+			headset-four-key-threshold = <0x00 0x3a 0x79 0xc0 0x190>;
+			pinctrl-names = "default", "state_eint_as_int";
+			pinctrl-0 = <&accdet_pins_default>;
+			pinctrl-1 = <&accdet_pins_eint_as_int>;
+			status = "okay";
+		};
+	};
+
+	fragment@14 {
+		target = <&pio>;
+
+		__overlay__ {
+
+			accdet_pins_default: accdetdefault {
+			};
+
+			accdet_pins_eint_as_int: accdeteint@0 {
+
+				pins_cmd_dat {
+					pinmux = <0x900>;
+					slew-rate = <0x00>;
+					bias-disable;
+				};
+			};
+		};
+	};
+
+	fragment@15 {
+		target = <&spi0>;
+
+		__overlay__ {
+			#address-cells = <0x01>;
+			#size-cells = <0x00>;
+
+			fingerprint@0 {
+				compatible = "goodix,goodix-fp";
+				reg = <0x00>;
+				spi-max-frequency = <0x7a1200>;
+				netlink-event = <0x1e>;
+				status = "okay";
+			};
+		};
+	};
+
+	fragment@16 {
+		target = <&goodix_fp>;
+
+		__overlay__ {
+			pinctrl-names = "default", "reset_high", "reset_low";
+			pinctrl-0 = <&fingerprint_default>;
+			pinctrl-1 = <&fingerprint_reset_high>;
+			pinctrl-2 = <&fingerprint_reset_low>;
+			status = "okay";
+		};
+	};
+
+	fragment@17 {
+		target = <&pio>;
+
+		__overlay__ {
+
+			fingerprint_default: state_default {
+			};
+
+			fingerprint_reset_high: state_reset_high {
+
+				pins_cmd_dat {
+					pinmux = <0xac00>;
+					slew-rate = <0x01>;
+					output-high;
+				};
+			};
+
+			fingerprint_reset_low: state_reset_low {
+
+				pins_cmd_dat {
+					pinmux = <0xac00>;
+					slew-rate = <0x01>;
+					output-low;
+				};
+			};
+		};
+	};
+
+	fragment@18 {
+		target = <&irtx_pwm>;
+
+		__overlay__ {
+			pinctrl-names = "irtx_gpio_led_default", "irtx_gpio_led_set";
+			pinctrl-0 = <&irtx_gpio_led_default>;
+			pinctrl-1 = <&irtx_gpio_led_set>;
+			status = "okay";
+		};
+	};
+
+	fragment@19 {
+		target = <&pio>;
+
+		__overlay__ {
+
+			irtx_gpio_led_default: irtx_gpio_led_def@gpio90 {
+
+				pins_cmd_dat {
+					pinmux = <0x5a00>;
+					slew-rate = <0x01>;
+					bias-disable;
+					output-low;
+					input-schmitt-enable = <0x00>;
+				};
+			};
+
+			irtx_gpio_led_set: irtx_gpio_led_set@gpio90 {
+
+				pins_cmd_dat {
+					pinmux = <0x5a02>;
+					slew-rate = <0x01>;
+					output-high;
+				};
+			};
+		};
+	};
+
+	fragment@20 {
+		target = <&audgpio>;
+
+		__overlay__ {
+			pinctrl-names = "aud_clk_mosi_off", "aud_clk_mosi_on", "aud_clk_miso_off", "aud_clk_miso_on", "aud_dat_mosi_off", "aud_dat_mosi_on", "aud_dat_miso_off", "aud_dat_miso_on", "extamp-pullhigh", "extamp-pulllow";
+			pinctrl-0 = <&aud_clk_mosi_off>;
+			pinctrl-1 = <&aud_clk_mosi_on>;
+			pinctrl-2 = <&aud_clk_miso_off>;
+			pinctrl-3 = <&aud_clk_miso_on>;
+			pinctrl-4 = <&aud_dat_mosi_off>;
+			pinctrl-5 = <&aud_dat_mosi_on>;
+			pinctrl-6 = <&aud_dat_miso_off>;
+			pinctrl-7 = <&aud_dat_miso_on>;
+			pinctrl-8 = <&aud_pins_extamp_high>;
+			pinctrl-9 = <&aud_pins_extamp_low>;
+			status = "okay";
+		};
+	};
+
+	fragment@21 {
+		target = <&pio>;
+
+		__overlay__ {
+
+			aud_clk_mosi_off: aud_clk_mosi_off {
+
+				pins_cmd0_dat {
+					pinmux = <0x8800>;
+				};
+			};
+
+			aud_clk_mosi_on: aud_clk_mosi_on {
+
+				pins_cmd0_dat {
+					pinmux = <0x8801>;
+				};
+			};
+
+			aud_clk_miso_off: aud_clk_miso_off {
+
+				pins_cmd0_dat {
+					pinmux = <0x8c00>;
+				};
+			};
+
+			aud_clk_miso_on: aud_clk_miso_on {
+
+				pins_cmd0_dat {
+					pinmux = <0x8c01>;
+				};
+			};
+
+			aud_dat_mosi_off: aud_dat_mosi_off {
+
+				pins_cmd1_dat {
+					pinmux = <0x8a00>;
+					input-enable;
+					slew-rate = <0x00>;
+					bias-disable;
+				};
+
+				pins_cmd2_dat {
+					pinmux = <0x8b00>;
+					input-enable;
+					slew-rate = <0x00>;
+					bias-disable;
+				};
+			};
+
+			aud_dat_mosi_on: aud_dat_mosi_on {
+
+				pins_cmd1_dat {
+					pinmux = <0x8a01>;
+				};
+
+				pins_cmd2_dat {
+					pinmux = <0x8b01>;
+				};
+			};
+
+			aud_dat_miso_off: aud_dat_miso_off {
+
+				pins_cmd1_dat {
+					pinmux = <0x8e00>;
+					input-enable;
+					slew-rate = <0x00>;
+					bias-disable;
+				};
+
+				pins_cmd2_dat {
+					pinmux = <0x8f00>;
+					input-enable;
+					slew-rate = <0x00>;
+					bias-disable;
+				};
+			};
+
+			aud_dat_miso_on: aud_dat_miso_on {
+
+				pins_cmd1_dat {
+					pinmux = <0x8e01>;
+				};
+
+				pins_cmd2_dat {
+					pinmux = <0x8f01>;
+				};
+			};
+
+			aud_pins_extamp_high: audexamphigh {
+
+				pins_cmd_dat {
+					pinmux = <0x9f00>;
+					slew-rate = <0x01>;
+					output-high;
+				};
+			};
+
+			aud_pins_extamp_low: audexamplow {
+
+				pins_cmd_dat {
+					pinmux = <0x9f00>;
+					slew-rate = <0x01>;
+					output-low;
+				};
+			};
+		};
+	};
+
+	fragment@22 {
+		target = <&pdc>;
+
+		__overlay__ {
+			pd_vbus_upper_bound = <0xb71b00>;
+		};
+	};
+
+	fragment@23 {
+		target = <&spi3>;
+
+		__overlay__ {
+			status = "okay";
+			max-freq = <0x2dc6c00>;
+
+			/*
+			 * Mux GPIO21-24 to SPI3. Neither the stock 4.19 DT nor its
+			 * dtbo carried this, and the pads are NOT muxed by the
+			 * preloader: on a booted device
+			 * /sys/kernel/debug/pinctrl/10005000.pinctrl-pinctrl_mtk_v2/pins
+			 * showed pins 21-24 with pinmux 0 (plain GPIO), so the
+			 * controller clocked out but nothing reached the bridge and
+			 * MISO floated low -- every wk2xxx register read returned
+			 * 0x00 and probe failed the GENA check. Same class of bug as
+			 * the msdc pinmux item in todo.md: do not rely on preloader
+			 * pin state.
+			 */
+			pinctrl-names = "default";
+			pinctrl-0 = <&spi3_pins_default>;
+
+			/*
+			 * Busy-wait FIFO-mode transfers instead of IRQ + wakeup:
+			 * ~190 us per 2-byte WK2xxx register access otherwise,
+			 * which overruns the bridge's RX FIFO at 921600.
+			 */
+			mediatek,fifo-polling = <1>;
+
+			wk2xxx_spi: wk2xxx_spi@00 {
+				status = "okay";
+				compatible = "wkmic,wk2xxx_spi";
+				reg = <0x00>;
+				spi-max-frequency = <0x989680>;
+				reset_gpio = <&pio 0x01 0x01>;
+				irq_gpio = <&pio 0x02 0x00>;
+			};
+		};
+	};
+
+	fragment@24 {
+		target = <&mtk_charger_type>;
+
+		__overlay__ {
+			bc12_active = <0x01>;
+
+			/*
+			 * REQUIRED for powered-off charging to shut the device
+			 * down when the charger is unplugged.
+			 *
+			 * check_boot_mode() (mt6357-charger-type.c:843) does
+			 * of_parse_phandle(node, "bootmode", 0) and reads the
+			 * LK-supplied `atag,boot` from it. Without this property
+			 * it logs "check_boot_mode: failed to get boot mode
+			 * phandle" and info->bootmode stays 0 (NORMAL_BOOT), so
+			 * the two KERNEL_POWER_OFF_CHARGING branches at :602 and
+			 * :629 never run and the device keeps running after the
+			 * charger is pulled instead of calling kernel_power_off().
+			 *
+			 * The mediatek,charger node (mt6765.dts:4522) already has
+			 * this and reads bootmode:0x8 correctly; mt6357.dtsi's
+			 * mtk_charger_type node was simply missed.
+			 *
+			 * The "charger" phandle below feeds the
+			 * POWER_SUPPLY_PROP_STATUS handler, which forwards to
+			 * mtk-master-charger. Without it that handler returns
+			 * -ENODATA, the gauge never sees POWER_SUPPLY_STATUS_FULL,
+			 * and ui_soc stops wherever charging ended (~96%) instead
+			 * of reaching 100.
+			 *
+			 * It does NOT recurse. charger_status_check() and
+			 * is_charger_exist() ask this node only for ONLINE, whose
+			 * handler is self-contained, and mtk-master-charger's
+			 * STATUS handler reads is_chg_done without calling back
+			 * here. Depth is bounded at three.
+			 */
+			charger = <&charger>;
+			bootmode = <&chosen>;
+		};
+	};
+
+	fragment@25 {
+		target = <&gpio6>;
+
+		__overlay__ {
+			pinctrl-names = "gpio6_pullhigh", "gpio6_pulllow";
+			pinctrl-0 = <&gpio6_pullhigh>;
+			pinctrl-1 = <&gpio6_pulllow>;
+			status = "okay";
+		};
+	};
+
+	fragment@26 {
+		target = <&pio>;
+
+		__overlay__ {
+
+			/*
+			 * UART_VDD_LDO_EN: the 3.3V level shifters between the AP and
+			 * the WK2xxx board-comms bridge. Without it every wk2xxx
+			 * register read returns 0x00 and probe fails the GENA check,
+			 * even with SPI3 correctly muxed.
+			 *
+			 * Isolated by experiment on 2026-08-06: with the pads muxed,
+			 * re-binding spi3.0 with exactly one rail high succeeds only
+			 * for GPIO0 -- gpio157/27/28/19 (the sensor-board and IR-board
+			 * supplies) all fail, so this is the bridge's own supply and
+			 * not a board rail.
+			 *
+			 * It has to be a hog rather than left to userspace: nothing
+			 * ever drives it. Ozodev's gpio.h does not list /dev/gpio0 and
+			 * ozodev.rc only chmod/chowns it, so it is assumed to be on by
+			 * default -- and the preloader does not assert it. A hog runs
+			 * when the gpiochip registers, which is well before spi3.0 is
+			 * probed; ozobot_gpio drives its pins through pinctrl rather
+			 * than gpiolib, so it does not contend for the line.
+			 */
+			uart_vdd_ldo_en_hog {
+				gpio-hog;
+				gpios = <0x00 0x00>;
+				output-high;
+				line-name = "UART_VDD_LDO_EN";
+			};
+
+			/*
+			 * SPI3 pads for the WK2xxx board-comms bridge.
+			 * 0x1501 = MTK_PIN_NO(21)|1 = SPI3_MI, 0x1601 = GPIO22 SPI3_CSB,
+			 * 0x1701 = GPIO23 SPI3_MO, 0x1801 = GPIO24 SPI3_CLK
+			 * (see include/dt-bindings/pinctrl/mt6765-pinfunc.h). GPIO21-24
+			 * are the only pads that carry SPI3 on this SoC, so there is no
+			 * pad-select alternative.
+			 */
+			spi3_pins_default: spi3_default {
+
+				pins_cmd_dat {
+					pinmux = <0x1501>, <0x1601>, <0x1701>, <0x1801>;
+				};
+			};
+
+			gpio6_pullhigh: gpio6_high {
+
+				pins_cmd_dat {
+					pinmux = <0x600>;
+					slew-rate = <0x01>;
+					output-high;
+				};
+			};
+
+			gpio6_pulllow: gpio6_low {
+
+				pins_cmd_dat {
+					pinmux = <0x600>;
+					slew-rate = <0x01>;
+					output-low;
+				};
+			};
+		};
+	};
+
+	fragment@27 {
+		target = <&gpio7>;
+
+		__overlay__ {
+			pinctrl-names = "gpio7_pullhigh", "gpio7_pulllow";
+			pinctrl-0 = <&gpio7_pullhigh>;
+			pinctrl-1 = <&gpio7_pulllow>;
+			status = "okay";
+		};
+	};
+
+	fragment@28 {
+		target = <&pio>;
+
+		__overlay__ {
+
+			gpio7_pullhigh: gpio7_high {
+
+				pins_cmd_dat {
+					pinmux = <0x700>;
+					slew-rate = <0x01>;
+					output-high;
+				};
+			};
+
+			gpio7_pulllow: gpio7_low {
+
+				pins_cmd_dat {
+					pinmux = <0x700>;
+					slew-rate = <0x01>;
+					output-low;
+				};
+			};
+		};
+	};
+
+	fragment@29 {
+		target = <&gpio25>;
+
+		__overlay__ {
+			pinctrl-names = "gpio25_pullhigh", "gpio25_pulllow";
+			pinctrl-0 = <&gpio25_pullhigh>;
+			pinctrl-1 = <&gpio25_pulllow>;
+			status = "okay";
+		};
+	};
+
+	fragment@30 {
+		target = <&pio>;
+
+		__overlay__ {
+
+			gpio25_pullhigh: gpio25_high {
+
+				pins_cmd_dat {
+					pinmux = <0x1900>;
+					slew-rate = <0x01>;
+					output-high;
+				};
+			};
+
+			gpio25_pulllow: gpio25_low {
+
+				pins_cmd_dat {
+					pinmux = <0x1900>;
+					slew-rate = <0x01>;
+					output-low;
+				};
+			};
+		};
+	};
+
+	fragment@31 {
+		target = <&gpio26>;
+
+		__overlay__ {
+			pinctrl-names = "gpio26_pullhigh", "gpio26_pulllow";
+			pinctrl-0 = <&gpio26_pullhigh>;
+			pinctrl-1 = <&gpio26_pulllow>;
+			status = "okay";
+		};
+	};
+
+	fragment@32 {
+		target = <&pio>;
+
+		__overlay__ {
+
+			gpio26_pullhigh: gpio26_high {
+
+				pins_cmd_dat {
+					pinmux = <0x1a00>;
+					slew-rate = <0x01>;
+					output-high;
+				};
+			};
+
+			gpio26_pulllow: gpio26_low {
+
+				pins_cmd_dat {
+					pinmux = <0x1a00>;
+					slew-rate = <0x01>;
+					output-low;
+				};
+			};
+		};
+	};
+
+	fragment@33 {
+		target = <&gpio107>;
+
+		__overlay__ {
+			pinctrl-names = "gpio107_pullhigh", "gpio107_pulllow";
+			pinctrl-0 = <&gpio107_pullhigh>;
+			pinctrl-1 = <&gpio107_pulllow>;
+			status = "okay";
+		};
+	};
+
+	fragment@34 {
+		target = <&pio>;
+
+		__overlay__ {
+
+			gpio107_pullhigh: gpio107_high {
+
+				pins_cmd_dat {
+					pinmux = <0x6b00>;
+					slew-rate = <0x01>;
+					output-high;
+				};
+			};
+
+			gpio107_pulllow: gpio107_low {
+
+				pins_cmd_dat {
+					pinmux = <0x6b00>;
+					slew-rate = <0x01>;
+					output-low;
+				};
+			};
+		};
+	};
+
+	fragment@35 {
+		target = <&gpio102>;
+
+		__overlay__ {
+			pinctrl-names = "gpio102_pullhigh", "gpio102_pulllow";
+			pinctrl-0 = <&gpio102_pullhigh>;
+			pinctrl-1 = <&gpio102_pulllow>;
+			status = "okay";
+		};
+	};
+
+	fragment@36 {
+		target = <&pio>;
+
+		__overlay__ {
+
+			gpio102_pullhigh: gpio102_high {
+
+				pins_cmd_dat {
+					pinmux = <0x6600>;
+					slew-rate = <0x01>;
+					output-high;
+				};
+			};
+
+			gpio102_pulllow: gpio102_low {
+
+				pins_cmd_dat {
+					pinmux = <0x6600>;
+					slew-rate = <0x01>;
+					output-low;
+				};
+			};
+		};
+	};
+
+	fragment@37 {
+		target = <&gpio98>;
+
+		__overlay__ {
+			pinctrl-names = "gpio98_pullhigh", "gpio98_pulllow";
+			pinctrl-0 = <&gpio98_pullhigh>;
+			pinctrl-1 = <&gpio98_pulllow>;
+			status = "okay";
+		};
+	};
+
+	fragment@38 {
+		target = <&pio>;
+
+		__overlay__ {
+
+			gpio98_pullhigh: gpio98_high {
+
+				pins_cmd_dat {
+					pinmux = <0x6200>;
+					slew-rate = <0x01>;
+					output-high;
+				};
+			};
+
+			gpio98_pulllow: gpio98_low {
+
+				pins_cmd_dat {
+					pinmux = <0x6200>;
+					slew-rate = <0x01>;
+					output-low;
+				};
+			};
+		};
+	};
+
+	fragment@39 {
+		target = <&gpio18>;
+
+		__overlay__ {
+			pinctrl-names = "gpio18_pullhigh", "gpio18_pulllow";
+			pinctrl-0 = <&gpio18_pullhigh>;
+			pinctrl-1 = <&gpio18_pulllow>;
+			status = "okay";
+		};
+	};
+
+	fragment@40 {
+		target = <&pio>;
+
+		__overlay__ {
+
+			gpio18_pullhigh: gpio18_high {
+
+				pins_cmd_dat {
+					pinmux = <0x1200>;
+					slew-rate = <0x01>;
+					output-high;
+				};
+			};
+
+			gpio18_pulllow: gpio18_low {
+
+				pins_cmd_dat {
+					pinmux = <0x1200>;
+					slew-rate = <0x01>;
+					output-low;
+				};
+			};
+		};
+	};
+
+	fragment@41 {
+		target = <&gpio20>;
+
+		__overlay__ {
+			pinctrl-names = "gpio20_pullhigh", "gpio20_pulllow";
+			pinctrl-0 = <&gpio20_pullhigh>;
+			pinctrl-1 = <&gpio20_pulllow>;
+			status = "okay";
+		};
+	};
+
+	fragment@42 {
+		target = <&pio>;
+
+		__overlay__ {
+
+			gpio20_pullhigh: gpio20_high {
+
+				pins_cmd_dat {
+					pinmux = <0x1400>;
+					slew-rate = <0x01>;
+					output-high;
+				};
+			};
+
+			gpio20_pulllow: gpio20_low {
+
+				pins_cmd_dat {
+					pinmux = <0x1400>;
+					slew-rate = <0x01>;
+					output-low;
+				};
+			};
+		};
+	};
+
+	fragment@43 {
+		target = <&gpio17>;
+
+		__overlay__ {
+			pinctrl-names = "gpio17_pullhigh", "gpio17_pulllow";
+			pinctrl-0 = <&gpio17_pullhigh>;
+			pinctrl-1 = <&gpio17_pulllow>;
+			status = "okay";
+		};
+	};
+
+	fragment@44 {
+		target = <&pio>;
+
+		__overlay__ {
+
+			gpio17_pullhigh: gpio17_high {
+
+				pins_cmd_dat {
+					pinmux = <0x1100>;
+					slew-rate = <0x01>;
+					output-high;
+				};
+			};
+
+			gpio17_pulllow: gpio17_low {
+
+				pins_cmd_dat {
+					pinmux = <0x1100>;
+					slew-rate = <0x01>;
+					output-low;
+				};
+			};
+		};
+	};
+
+	fragment@45 {
+		target = <&gpio0>;
+
+		__overlay__ {
+			pinctrl-names = "gpio0_pullhigh", "gpio0_pulllow";
+			pinctrl-0 = <&gpio0_pullhigh>;
+			pinctrl-1 = <&gpio0_pulllow>;
+			status = "okay";
+		};
+	};
+
+	fragment@46 {
+		target = <&pio>;
+
+		__overlay__ {
+
+			gpio0_pullhigh: gpio0_high {
+
+				pins_cmd_dat {
+					pinmux = <0x00>;
+					slew-rate = <0x01>;
+					output-high;
+				};
+			};
+
+			gpio0_pulllow: gpio0_low {
+
+				pins_cmd_dat {
+					pinmux = <0x00>;
+					slew-rate = <0x01>;
+					output-low;
+				};
+			};
+		};
+	};
+
+	fragment@47 {
+		target = <&gpio19>;
+
+		__overlay__ {
+			pinctrl-names = "gpio19_pullhigh", "gpio19_pulllow";
+			pinctrl-0 = <&gpio19_pullhigh>;
+			pinctrl-1 = <&gpio19_pulllow>;
+			ozobot,boot-low;
+			ozobot,shared;
+			status = "okay";
+		};
+	};
+
+	fragment@48 {
+		target = <&pio>;
+
+		__overlay__ {
+
+			gpio19_pullhigh: gpio19_high {
+
+				pins_cmd_dat {
+					pinmux = <0x1300>;
+					slew-rate = <0x01>;
+					output-high;
+				};
+			};
+
+			gpio19_pulllow: gpio19_low {
+
+				pins_cmd_dat {
+					pinmux = <0x1300>;
+					slew-rate = <0x01>;
+					output-low;
+				};
+			};
+		};
+	};
+
+	fragment@49 {
+		target = <&gpio27>;
+
+		__overlay__ {
+			pinctrl-names = "gpio27_pullhigh", "gpio27_pulllow";
+			pinctrl-0 = <&gpio27_pullhigh>;
+			pinctrl-1 = <&gpio27_pulllow>;
+			status = "okay";
+		};
+	};
+
+	fragment@50 {
+		target = <&pio>;
+
+		__overlay__ {
+
+			gpio27_pullhigh: gpio27_high {
+
+				pins_cmd_dat {
+					pinmux = <0x1b00>;
+					slew-rate = <0x01>;
+					output-high;
+				};
+			};
+
+			gpio27_pulllow: gpio27_low {
+
+				pins_cmd_dat {
+					pinmux = <0x1b00>;
+					slew-rate = <0x01>;
+					output-low;
+				};
+			};
+		};
+	};
+
+	fragment@51 {
+		target = <&gpio28>;
+
+		__overlay__ {
+			pinctrl-names = "gpio28_pullhigh", "gpio28_pulllow";
+			pinctrl-0 = <&gpio28_pullhigh>;
+			pinctrl-1 = <&gpio28_pulllow>;
+			ozobot,boot-low;
+			ozobot,shared;
+			status = "okay";
+		};
+	};
+
+	fragment@52 {
+		target = <&pio>;
+
+		__overlay__ {
+
+			gpio28_pullhigh: gpio28_high {
+
+				pins_cmd_dat {
+					pinmux = <0x1c00>;
+					slew-rate = <0x01>;
+					output-high;
+				};
+			};
+
+			gpio28_pulllow: gpio28_low {
+
+				pins_cmd_dat {
+					pinmux = <0x1c00>;
+					slew-rate = <0x01>;
+					output-low;
+				};
+			};
+		};
+	};
+
+	fragment@53 {
+		target = <&gpio157>;
+
+		__overlay__ {
+			pinctrl-names = "gpio157_pullhigh", "gpio157_pulllow";
+			pinctrl-0 = <&gpio157_pullhigh>;
+			pinctrl-1 = <&gpio157_pulllow>;
+			status = "okay";
+		};
+	};
+
+	fragment@54 {
+		target = <&pio>;
+
+		__overlay__ {
+
+			gpio157_pullhigh: gpio157_high {
+
+				pins_cmd_dat {
+					pinmux = <0x9d00>;
+					slew-rate = <0x01>;
+					output-high;
+				};
+			};
+
+			gpio157_pulllow: gpio157_low {
+
+				pins_cmd_dat {
+					pinmux = <0x9d00>;
+					slew-rate = <0x01>;
+					output-low;
+				};
+			};
+		};
+	};
+
+	fragment@56 {
+		target = <&auxadc>;
+
+		__overlay__ {
+
+			adc_channel@ {
+				compatible = "mediatek,adc_channel";
+				mediatek,temperature0 = <0x00>;
+				mediatek,temperature1 = <0x01>;
+				mediatek,adc_fdd_rf_params_dynamic_custom_ch = <0x02>;
+				status = "okay";
+			};
+		};
+	};
+
+	fragment@57 {
+		target = <&md_auxadc>;
+
+		__overlay__ {
+			io-channels = <&auxadc 0x02>;
+		};
+	};
+
+	fragment@58 {
+		target = <&pmic_clock_buffer_ctrl>;
+
+		__overlay__ {
+			mediatek,clkbuf-quantity = <0x07>;
+			mediatek,clkbuf-config = <0x02 0x01 0x01 0x02 0x00 0x00 0x00>;
+			mediatek,clkbuf-driving-current = <0x01 0x01 0x01 0x01 0x01 0x01 0x01>;
+			status = "okay";
+		};
+	};
+
+	fragment@59 {
+		target = <&i2c0>;
+
+		__overlay__ {
+			#address-cells = <0x01>;
+			#size-cells = <0x00>;
+			clock-frequency = <0x61a80>;
+			mediatek,use-open-drain;
+		};
+	};
+
+	fragment@60 {
+		target = <&i2c1>;
+
+		__overlay__ {
+			#address-cells = <0x01>;
+			#size-cells = <0x00>;
+			clock-frequency = <0x61a80>;
+			mediatek,use-open-drain;
+
+			alsps_mtk: alsps@48 {
+				compatible = "mediatek,alsps";
+				reg = <0x48>;
+				status = "okay";
+			};
+
+			gsensor_1_mtk: gsensor_1@26 {
+				compatible = "mediatek,gsensor_1";
+				reg = <0x26>;
+				status = "okay";
+			};
+
+			gsensor_mtk: gsensor@18 {
+				compatible = "mediatek,gsensor";
+				reg = <0x18>;
+				status = "okay";
+			};
+		};
+	};
+
+	fragment@61 {
+		target = <&i2c2>;
+
+		__overlay__ {
+			#address-cells = <0x01>;
+			#size-cells = <0x00>;
+			clock-frequency = <0x61a80>;
+			mediatek,use-open-drain;
+		};
+	};
+
+	fragment@62 {
+		target = <&i2c3>;
+
+		__overlay__ {
+			#address-cells = <0x01>;
+			#size-cells = <0x00>;
+			clock-frequency = <0x61a80>;
+			mediatek,use-open-drain;
+
+			speaker_amp_mtk: speaker_amp@34 {
+				compatible = "mediatek,speaker_amp";
+				reg = <0x34>;
+				status = "okay";
+			};
+
+			nfc_mtk: nfc@08 {
+				compatible = "mediatek,nfc";
+				reg = <0x08>;
+				status = "okay";
+			};
+
+			ext_buck_lp4_mtk: ext_buck_lp4@57 {
+				compatible = "mediatek,ext_buck_lp4";
+				reg = <0x57>;
+				status = "okay";
+			};
+
+			ext_buck_lp4x_mtk: ext_buck_lp4x@50 {
+				compatible = "mediatek,ext_buck_lp4x";
+				reg = <0x50>;
+				status = "okay";
+			};
+		};
+	};
+
+	fragment@63 {
+		target = <&i2c4>;
+
+		__overlay__ {
+			#address-cells = <0x01>;
+			#size-cells = <0x00>;
+			clock-frequency = <0x61a80>;
+			mediatek,use-open-drain;
+		};
+	};
+
+	fragment@64 {
+		target = <&i2c5>;
+
+		__overlay__ {
+			#address-cells = <0x01>;
+			#size-cells = <0x00>;
+			clock-frequency = <0x33e140>;
+			mediatek,use-push-pull;
+
+			usb_type_c_mtk: usb_type_c@4e {
+				compatible = "mediatek,usb_type_c";
+				reg = <0x4e>;
+				status = "okay";
+			};
+		};
+	};
+
+	fragment@65 {
+		target = <&i2c6>;
+
+		__overlay__ {
+			#address-cells = <0x01>;
+			#size-cells = <0x00>;
+			clock-frequency = <0x61a80>;
+			mediatek,use-open-drain;
+
+			ext_buck_vgpu_mtk: ext_buck_vgpu@55 {
+				compatible = "mediatek,ext_buck_vgpu";
+				reg = <0x55>;
+				status = "okay";
+			};
+		};
+	};
+
+	fragment@66 {
+		target = <&i2c7>;
+
+		__overlay__ {
+			#address-cells = <0x01>;
+			#size-cells = <0x00>;
+			clock-frequency = <0x61a80>;
+			mediatek,use-open-drain;
+		};
+	};
+
+	fragment@67 {
+		target = <&i2c8>;
+
+		__overlay__ {
+			#address-cells = <0x01>;
+			#size-cells = <0x00>;
+			clock-frequency = <0x61a80>;
+			mediatek,use-open-drain;
+		};
+	};
+
+	fragment@68 {
+		target = <&i2c9>;
+
+		__overlay__ {
+			#address-cells = <0x01>;
+			#size-cells = <0x00>;
+			clock-frequency = <0x61a80>;
+			mediatek,use-open-drain;
+		};
+	};
+
+	fragment@69 {
+		target = <&gpio_usage_mapping>;
+
+		__overlay__ {
+			GPIO_SIM2_SIO = <&pio 0x23 0x00>;
+			GPIO_SIM2_SRST = <&pio 0x24 0x00>;
+			GPIO_SIM2_SCLK = <&pio 0x25 0x00>;
+			GPIO_SIM1_SCLK = <&pio 0x26 0x00>;
+			GPIO_SIM1_SRST = <&pio 0x27 0x00>;
+			GPIO_SIM1_SIO = <&pio 0x28 0x00>;
+		};
+	};
+
+	fragment@70 {
+		target = <&gpio>;
+
+		__overlay__ {
+			gpio_init_default = <0x00 0x00 0x01 0x01 0x00 0x00 0x00 0x01 0x00 0x00 0x00 0x01 0x01 0x01 0x02 0x00 0x00 0x00 0x01 0x00 0x01 0x03 0x00 0x00 0x00 0x01 0x00 0x01 0x04 0x00 0x00 0x00 0x00 0x00 0x00 0x05 0x00 0x00 0x00 0x01 0x00 0x00 0x06 0x00 0x00 0x00 0x01 0x00 0x00 0x07 0x00 0x00 0x00 0x01 0x00 0x00 0x08 0x00 0x01 0x00 0x01 0x00 0x00 0x09 0x00 0x00 0x00 0x01 0x00 0x00 0x0a 0x00 0x00 0x00 0x01 0x01 0x00 0x0b 0x00 0x00 0x00 0x01 0x01 0x00 0x0c 0x00 0x00 0x00 0x00 0x00 0x00 0x0d 0x03 0x00 0x00 0x01 0x00 0x00 0x0e 0x03 0x01 0x00 0x01 0x00 0x00 0x0f 0x03 0x01 0x00 0x01 0x00 0x00 0x10 0x03 0x01 0x00 0x01 0x00 0x00 0x11 0x00 0x01 0x00 0x00 0x00 0x00 0x12 0x00 0x01 0x00 0x00 0x00 0x00 0x13 0x00 0x01 0x01 0x00 0x00 0x00 0x14 0x00 0x01 0x00 0x00 0x00 0x00 0x15 0x01 0x00 0x00 0x01 0x00 0x00 0x16 0x01 0x00 0x00 0x01 0x00 0x00 0x17 0x01 0x00 0x00 0x01 0x00 0x00 0x18 0x01 0x00 0x00 0x01 0x00 0x00 0x19 0x00 0x01 0x01 0x00 0x00 0x00 0x1a 0x00 0x01 0x01 0x00 0x00 0x00 0x1b 0x00 0x01 0x01 0x00 0x00 0x00 0x1c 0x00 0x01 0x01 0x00 0x00 0x00 0x1d 0x01 0x01 0x00 0x00 0x00 0x01 0x1e 0x01 0x00 0x00 0x01 0x01 0x01 0x1f 0x01 0x00 0x00 0x01 0x01 0x01 0x20 0x01 0x00 0x00 0x01 0x01 0x01 0x21 0x01 0x00 0x00 0x01 0x01 0x01 0x22 0x01 0x00 0x00 0x01 0x01 0x01 0x23 0x01 0x00 0x00 0x01 0x01 0x00 0x24 0x01 0x01 0x00 0x00 0x00 0x00 0x25 0x01 0x01 0x00 0x00 0x00 0x00 0x26 0x01 0x01 0x00 0x00 0x00 0x00 0x27 0x01 0x01 0x00 0x00 0x00 0x00 0x28 0x01 0x00 0x00 0x01 0x01 0x00 0x29 0x01 0x00 0x00 0x01 0x01 0x00 0x2a 0x00 0x00 0x00 0x01 0x00 0x00 0x2b 0x01 0x01 0x00 0x01 0x00 0x00 0x2c 0x01 0x00 0x00 0x01 0x00 0x00 0x2d 0x01 0x01 0x01 0x00 0x00 0x00 0x2e 0x00 0x00 0x00 0x01 0x00 0x00 0x2f 0x00 0x00 0x00 0x01 0x01 0x00 0x30 0x01 0x00 0x00 0x01 0x01 0x01 0x31 0x01 0x00 0x00 0x01 0x01 0x01 0x32 0x01 0x00 0x00 0x01 0x01 0x01 0x33 0x01 0x00 0x00 0x01 0x01 0x01 0x34 0x01 0x01 0x00 0x01 0x00 0x00 0x35 0x01 0x01 0x00 0x01 0x00 0x00 0x36 0x01 0x01 0x00 0x01 0x00 0x00 0x37 0x01 0x01 0x00 0x01 0x00 0x00 0x38 0x01 0x01 0x00 0x01 0x00 0x00 0x39 0x01 0x01 0x00 0x01 0x00 0x00 0x3a 0x00 0x00 0x00 0x01 0x00 0x00 0x3b 0x01 0x00 0x00 0x01 0x00 0x00 0x3c 0x01 0x00 0x00 0x01 0x00 0x00 0x3d 0x01 0x00 0x00 0x01 0x00 0x00 0x3e 0x01 0x00 0x00 0x01 0x00 0x00 0x3f 0x01 0x00 0x00 0x01 0x00 0x00 0x40 0x01 0x00 0x00 0x01 0x00 0x00 0x41 0x01 0x00 0x00 0x01 0x00 0x00 0x42 0x01 0x00 0x00 0x01 0x00 0x00 0x43 0x01 0x00 0x00 0x01 0x00 0x00 0x44 0x01 0x00 0x00 0x01 0x00 0x00 0x45 0x01 0x01 0x00 0x01 0x00 0x00 0x46 0x01 0x01 0x00 0x01 0x00 0x00 0x47 0x01 0x01 0x00 0x01 0x00 0x00 0x48 0x01 0x01 0x00 0x01 0x00 0x00 0x49 0x01 0x01 0x00 0x01 0x00 0x00 0x4a 0x01 0x01 0x00 0x01 0x00 0x00 0x4b 0x01 0x01 0x00 0x01 0x00 0x00 0x4c 0x01 0x01 0x00 0x01 0x00 0x00 0x4d 0x01 0x01 0x00 0x01 0x00 0x00 0x4e 0x01 0x01 0x00 0x01 0x00 0x00 0x4f 0x01 0x00 0x00 0x01 0x00 0x00 0x50 0x01 0x00 0x00 0x01 0x00 0x00 0x51 0x01 0x00 0x00 0x01 0x01 0x01 0x52 0x01 0x00 0x00 0x01 0x01 0x01 0x53 0x01 0x00 0x00 0x01 0x01 0x01 0x54 0x01 0x00 0x00 0x01 0x01 0x01 0x55 0x01 0x01 0x00 0x01 0x00 0x00 0x56 0x01 0x01 0x00 0x01 0x00 0x00 0x57 0x00 0x01 0x01 0x00 0x00 0x00 0x58 0x00 0x01 0x00 0x01 0x00 0x00 0x59 0x01 0x00 0x00 0x01 0x00 0x00 0x5a 0x02 0x01 0x00 0x00 0x00 0x00 0x5b 0x01 0x00 0x00 0x00 0x00 0x00 0x5c 0x01 0x01 0x00 0x00 0x00 0x00 0x5d 0x01 0x00 0x00 0x01 0x01 0x00 0x5e 0x01 0x00 0x00 0x01 0x01 0x00 0x5f 0x01 0x00 0x00 0x01 0x01 0x00 0x60 0x01 0x01 0x00 0x00 0x00 0x00 0x61 0x00 0x01 0x00 0x00 0x00 0x00 0x62 0x00 0x01 0x01 0x00 0x00 0x00 0x63 0x01 0x01 0x00 0x00 0x00 0x00 0x64 0x01 0x01 0x00 0x00 0x00 0x00 0x65 0x00 0x01 0x01 0x00 0x00 0x00 0x66 0x00 0x01 0x01 0x00 0x00 0x00 0x67 0x01 0x00 0x00 0x01 0x01 0x01 0x68 0x01 0x00 0x00 0x01 0x01 0x01 0x69 0x01 0x00 0x00 0x01 0x01 0x01 0x6a 0x01 0x00 0x00 0x01 0x01 0x01 0x6b 0x00 0x01 0x01 0x00 0x00 0x00 0x6c 0x04 0x00 0x00 0x01 0x01 0x00 0x6d 0x04 0x00 0x00 0x01 0x01 0x00 0x6e 0x00 0x00 0x00 0x01 0x00 0x00 0x6f 0x00 0x00 0x00 0x01 0x00 0x00 0x70 0x00 0x00 0x00 0x01 0x00 0x00 0x71 0x00 0x00 0x00 0x01 0x00 0x00 0x72 0x00 0x00 0x00 0x01 0x00 0x00 0x73 0x00 0x00 0x00 0x01 0x00 0x00 0x74 0x00 0x00 0x00 0x01 0x00 0x00 0x75 0x00 0x00 0x00 0x01 0x00 0x00 0x76 0x00 0x00 0x00 0x01 0x00 0x00 0x77 0x00 0x00 0x00 0x01 0x00 0x00 0x78 0x00 0x00 0x00 0x01 0x00 0x00 0x79 0x00 0x00 0x00 0x01 0x00 0x00 0x7a 0x01 0x00 0x00 0x01 0x01 0x01 0x7b 0x01 0x00 0x00 0x01 0x01 0x01 0x7c 0x01 0x01 0x00 0x00 0x00 0x01 0x7d 0x01 0x00 0x00 0x01 0x01 0x01 0x7e 0x01 0x00 0x00 0x01 0x01 0x01 0x7f 0x01 0x00 0x00 0x01 0x01 0x01 0x80 0x01 0x00 0x00 0x01 0x01 0x01 0x81 0x01 0x00 0x00 0x01 0x01 0x01 0x82 0x01 0x00 0x00 0x01 0x01 0x01 0x83 0x01 0x00 0x00 0x01 0x00 0x01 0x84 0x01 0x00 0x00 0x01 0x01 0x01 0x85 0x01 0x01 0x01 0x00 0x00 0x01 0x86 0x01 0x00 0x00 0x01 0x00 0x01 0x87 0x01 0x01 0x00 0x00 0x00 0x00 0x88 0x01 0x01 0x00 0x00 0x00 0x00 0x89 0x01 0x01 0x00 0x00 0x00 0x00 0x8a 0x01 0x01 0x00 0x00 0x00 0x00 0x8b 0x01 0x01 0x00 0x00 0x00 0x00 0x8c 0x01 0x00 0x00 0x01 0x00 0x00 0x8d 0x01 0x00 0x00 0x01 0x00 0x00 0x8e 0x01 0x00 0x00 0x01 0x00 0x00 0x8f 0x01 0x00 0x00 0x01 0x00 0x00 0x90 0x01 0x00 0x00 0x01 0x00 0x00 0x91 0x01 0x01 0x01 0x00 0x00 0x00 0x92 0x01 0x00 0x00 0x01 0x00 0x00 0x93 0x01 0x01 0x00 0x00 0x00 0x00 0x94 0x01 0x01 0x00 0x00 0x00 0x00 0x95 0x01 0x01 0x00 0x00 0x00 0x00 0x96 0x06 0x00 0x00 0x01 0x01 0x00 0x97 0x06 0x01 0x00 0x00 0x00 0x00 0x98 0x05 0x00 0x00 0x01 0x01 0x00 0x99 0x05 0x01 0x00 0x00 0x00 0x00 0x9a 0x03 0x01 0x01 0x01 0x01 0x00 0x9b 0x07 0x01 0x00 0x00 0x00 0x00 0x9c 0x07 0x00 0x00 0x01 0x00 0x00 0x9d 0x00 0x01 0x01 0x00 0x00 0x00 0x9e 0x07 0x00 0x00 0x01 0x00 0x00 0x9f 0x00 0x01 0x00 0x01 0x00 0x00 0xa0 0x00 0x01 0x00 0x00 0x00 0x00 0xa1 0x01 0x00 0x00 0x01 0x01 0x01 0xa2 0x01 0x00 0x00 0x01 0x01 0x01 0xa3 0x00 0x00 0x00 0x00 0x00 0x00 0xa4 0x00 0x00 0x00 0x00 0x00 0x00 0xa5 0x00 0x00 0x00 0x01 0x00 0x00 0xa6 0x00 0x00 0x00 0x01 0x00 0x00 0xa7 0x00 0x00 0x00 0x01 0x00 0x00 0xa8 0x00 0x00 0x00 0x01 0x00 0x00 0xa9 0x00 0x01 0x00 0x00 0x00 0x00 0xaa 0x00 0x01 0x00 0x00 0x00 0x00 0xab 0x00 0x00 0x00 0x01 0x00 0x00 0xac 0x00 0x01 0x01 0x00 0x00 0x00 0xad 0x00 0x01 0x00 0x00 0x00 0x00 0xae 0x00 0x01 0x00 0x00 0x00 0x00 0xaf 0x00 0x01 0x00 0x00 0x00 0x00 0xb0 0x00 0x01 0x00 0x00 0x00 0x00 0xb1 0x00 0x01 0x00 0x00 0x00 0x00 0xb2 0x00 0x01 0x00 0x00 0x00 0x00 0xb3 0x00 0x00 0x00 0x01 0x00 0x00>;
+		};
+	};
+
+	fragment@71 {
+		target = <&gyro>;
+
+		__overlay__ {
+			interrupt-parent = <&pio>;
+			interrupts = <0x04 0x04 0x04 0x00>;
+			status = "okay";
+		};
+	};
+
+	fragment@72 {
+		target = <&gse_1>;
+
+		__overlay__ {
+			interrupt-parent = <&pio>;
+			interrupts = <0x05 0x08 0x05 0x00>;
+			status = "okay";
+		};
+	};
+
+	fragment@73 {
+		target = <&touch>;
+
+		__overlay__ {
+			interrupt-parent = <&pio>;
+			interrupts = <0x09 0x08 0x09 0x00>;
+			status = "okay";
+		};
+	};
+
+	fragment@74 {
+		target = <&chr_stat>;
+
+		__overlay__ {
+			interrupt-parent = <&pio>;
+			interrupts = <0x0a 0x08 0x0a 0x00>;
+			deb-gpios = <&pio 0x0a 0x00>;
+			debounce = <0x3e800>;
+			status = "okay";
+		};
+	};
+
+
+
+	fragment@77 {
+		target = <&mt_pmic_vcama_ldo_reg>;
+
+		__overlay__ {
+			regulator-name = "vcama";
+			regulator-default-on = <0x01>;
+			status = "okay";
+		};
+	};
+
+	fragment@78 {
+		target = <&mt_pmic_vsim1_ldo_reg>;
+
+		__overlay__ {
+			regulator-name = "vsim1";
+			regulator-default-on = <0x01>;
+			status = "okay";
+		};
+	};
+
+	fragment@79 {
+		target = <&mt_pmic_vsim2_ldo_reg>;
+
+		__overlay__ {
+			regulator-name = "vsim2";
+			regulator-default-on = <0x01>;
+			status = "okay";
+		};
+	};
+
+	fragment@80 {
+		target = <&mt_pmic_vcamd_ldo_reg>;
+
+		__overlay__ {
+			regulator-name = "vcamd";
+			regulator-default-on = <0x01>;
+			status = "okay";
+		};
+	};
+
+	fragment@81 {
+		target = <&mt_pmic_vcamio_ldo_reg>;
+
+		__overlay__ {
+			regulator-name = "vcamio";
+			regulator-default-on = <0x01>;
+			status = "okay";
+		};
+	};
+
+	fragment@82 {
+		target = <&mt_pmic_vldo28_ldo_reg>;
+
+		__overlay__ {
+			regulator-name = "vldo28";
+			regulator-default-on = <0x01>;
+			status = "okay";
+		};
+	};
+
+	fragment@84 {
+		target = <&touch>;
+
+		__overlay__ {
+			vtouch-supply = <&mt_pmic_vldo28_ldo_reg>;
+			status = "okay";
+		};
+	};
+
+	fragment@85 {
+		target = <&keypad>;
+
+		__overlay__ {
+			mediatek,kpd-key-debounce = <0x400>;
+			mediatek,kpd-sw-pwrkey = <0x74>;
+			mediatek,kpd-hw-pwrkey = <0x08>;
+			mediatek,kpd-sw-rstkey = <0x6b>;
+			mediatek,kpd-hw-rstkey = <0x11>;
+			mediatek,kpd-use-extend-type = <0x00>;
+			mediatek,kpd-hw-map-num = <0x48>;
+			mediatek,kpd-hw-init-map = <0x73 0x72 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x9e 0xe7 0x66 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00>;
+			mediatek,kpd-pwrkey-eint-gpio = <0x00>;
+			mediatek,kpd-pwkey-gpio-din = <0x00>;
+			mediatek,kpd-hw-dl-key2 = <0x08>;
+			mediatek,kpd-hw-recovery-key = <0x01>;
+			mediatek,kpd-hw-factory-key = <0x00>;
+
+			/*
+			 * The 5.10 mtk-kpd driver reads mediatek,{key-debounce-ms,
+			 * hw-map-num,hw-init-map}; the stock 4.19 kpd driver read the
+			 * mediatek,kpd-* names kept above. Without these the base
+			 * mt6765.dts map (KEY_VOLUMEDOWN only) wins and KEY_BACK at
+			 * hw index 12 is never mapped.
+			 */
+			mediatek,key-debounce-ms = <0x400>;
+			mediatek,hw-map-num = <0x48>;
+			mediatek,hw-init-map = <
+				0x73 0x72 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00
+				0x9e 0xe7 0x66 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00
+				0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00
+				0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00
+				0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00
+				0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00>;
+			
+			status = "okay";
+		};
+	};
+
+	fragment@89 {
+		target = <&i2c6>;
+
+		__overlay__ {
+
+			hl7005@6a {
+				compatible = "halo,hl7005";
+				reg = <0x6a>;
+				charger_name = "primary_chg";
+				alias_name = "hl7005";
+
+				/*
+				 * Board sense resistor, R2007 on the L32 MB
+				 * schematic (0.056R, charger sheet, between
+				 * L2010/SW and VBAT with ICSP/ICSN across it).
+				 * The datasheet's IOCHARGE ladder is specified
+				 * at its reference 68 mOhm, so this board's
+				 * real currents are that ladder x 68/56.
+				 * REQUIRED -- the driver refuses to probe
+				 * without it rather than assume 68 mOhm.
+				 */
+				halo,sense-resistor-micro-ohm = <56000>;
+
+				/*
+				 * Dock presence: GPIO3 / EINT3 / ball AA4 /
+				 * net CHG_DETECT_SUB, active high. Used to cap
+				 * dock-pin draw at 400 mA average; USB is left
+				 * unrestricted. Raw 0x00 = GPIO_ACTIVE_HIGH,
+				 * this overlay has no #include.
+				 */
+				dock-detect-gpios = <&pio 0x03 0x00>;
+				pinctrl-names = "default", "psc_chg_en_low", "psc_chg_en_high";
+				pinctrl-0 = <&chg_en_default>;
+				pinctrl-1 = <&chg_en_low>;
+				pinctrl-2 = <&chg_en_high>;
+				status = "okay";
+
+				/*
+				 * OTG VBUS boost, consumed by the musb node as
+				 * vbus-supply (fragment@108). Fixed 5 V; the
+				 * HL7005's boost current is a hard 650 mA and
+				 * is NOT programmable, so no min/max current
+				 * is expressed here.
+				 */
+				otg_vbus: usb-otg-vbus {
+					regulator-name = "hl7005-otg-vbus";
+					regulator-min-microvolt = <5000000>;
+					regulator-max-microvolt = <5000000>;
+				};
+			};
+		};
+	};
+
+	fragment@90 {
+		target = <&pio>;
+
+		__overlay__ {
+
+			chg_en_default: chg_en_default {
+			};
+
+			chg_en_low: chg_en_low {
+
+				pins_cmd_dat {
+					pinmux = <0xb00>;
+					slew-rate = <0x01>;
+					bias-disable;
+					output-low;
+				};
+			};
+
+			chg_en_high: chg_en_high {
+
+				pins_cmd_dat {
+					pinmux = <0xb00>;
+					slew-rate = <0x01>;
+					bias-disable;
+					output-high;
+				};
+			};
+		};
+	};
+
+	fragment@91 {
+		target = <&i2c0>;
+
+		__overlay__ {
+
+			cap_touch_cst@15 {
+				compatible = "mediatek,cap_touch_cst";
+				reg = <0x15>;
+			};
+		};
+	};
+
+	fragment@92 {
+		target = <&touch>;
+
+		__overlay__ {
+			tpd-resolution = <0x186 0x186>;
+			use-tpd-button = <0x00>;
+			tpd-key-num = <0x03>;
+			tpd-key-local = <0x8b 0xac 0x9e 0x00>;
+			tpd-key-dim-local = <0x5a 0x373 0x64 0x28 0xe6 0x373 0x64 0x28 0x172 0x373 0x64 0x28 0x00 0x00 0x00 0x00>;
+			tpd-max-touch-num = <0x0a>;
+			tpd-filter-enable = <0x01>;
+			tpd-filter-pixel-density = <0xc0>;
+			tpd-filter-custom-prameters = <0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00>;
+			tpd-filter-custom-speed = <0x00 0x00 0x00>;
+			pinctrl-names = "default", "state_eint_as_int", "state_eint_output0", "state_eint_output1", "state_rst_output0", "state_rst_output1";
+			pinctrl-0 = <&ctp_pins_default>;
+			pinctrl-1 = <&ctp_pins_eint_as_int>;
+			pinctrl-2 = <&ctp_pins_eint_output0>;
+			pinctrl-3 = <&ctp_pins_eint_output1>;
+			pinctrl-4 = <&ctp_pins_rst_output0>;
+			pinctrl-5 = <&ctp_pins_rst_output1>;
+			touch,int-gpio = <&pio 0x09 0x00>;
+			status = "okay";
+		};
+	};
+
+	fragment@93 {
+		target = <&pio>;
+
+		__overlay__ {
+
+			ctp_pins_default: eint0default {
+			};
+
+			ctp_pins_eint_as_int: eint@0 {
+
+				pins_cmd_dat {
+					pinmux = <0x900>;
+					slew-rate = <0x00>;
+					bias-disable;
+				};
+			};
+
+			ctp_pins_eint_output0: eintoutput0 {
+
+				pins_cmd_dat {
+					pinmux = <0x900>;
+					slew-rate = <0x01>;
+					output-low;
+				};
+			};
+
+			ctp_pins_eint_output1: eintoutput1 {
+
+				pins_cmd_dat {
+					pinmux = <0x900>;
+					slew-rate = <0x01>;
+					output-high;
+				};
+			};
+
+			ctp_pins_rst_output0: rstoutput0 {
+
+				pins_cmd_dat {
+					pinmux = <0xae00>;
+					slew-rate = <0x01>;
+					output-low;
+				};
+			};
+
+			ctp_pins_rst_output1: rstoutput1 {
+
+				pins_cmd_dat {
+					pinmux = <0xae00>;
+					slew-rate = <0x01>;
+					output-high;
+				};
+			};
+		};
+	};
+	/*
+	 * Battery/charging values transplanted from the stock 4.19 device DT.
+	 * Kept as overlay fragments so the shared base files (mt6765.dts,
+	 * bat_setting/) stay usable by other boards.
+	 *
+	 * Inert until the HL7005 charger driver is ported -- the charging stack
+	 * never binds without a "primary_chg" device -- but wrong in a way that
+	 * would matter the moment it does: the tree ships battery_cv = 4350000
+	 * for what is a 4.2 V cell, and requests 2 A from a charger whose
+	 * hardware maximum is 1250 mA.
+	 */
+	fragment@101 {
+		target = <&mtk_gauge>;
+
+		__overlay__ {
+			/*
+			 * Current-sense calibration x1.00. The stock 4.19 value 89 was
+			 * masked there by fuelgauged's voltage blending; the 5.10 in-kernel
+			 * gauge counts coulombs only, and 89 under-counted ~12%, leaving
+			 * UI SoC at ~12% when the cell reached its knee.
+			 */
+			CAR_TUNE_VALUE = <100>;
+			/*
+			 * The vendor partition still ships the 4.19-era fuelgauged,
+			 * which refuses this kernel's protocol:
+			 *   FG Version not match => cmds:118 111 table:776 660
+			 *                           kcmds:17 14
+			 * so daemon mode never completes and ui_soc stays -1. Opt out
+			 * and let battery_probe() fall back to the in-kernel gauge.
+			 */
+			mediatek,disable-fg-daemon;
+		};
+	};
+
+	fragment@102 {
+		target = <&charger>;
+
+		__overlay__ {
+			battery_cv = <4200000>;
+
+			/*
+			 * Narrow the BAT_TEMP_HIGH dead band. mtk_charger.c
+			 * latches at >= max_charge_temp (50) and releases only
+			 * when temperature < this value; get_battery_temperature()
+			 * returns integer degC, so the stock 47 actually releases
+			 * at 46 -- a 4 C band. The pack heats far faster than it
+			 * cools at charge currents, so that band is what produces
+			 * the ~40 s on / ~60 s off duty cycle, averaging ~0.5 A
+			 * out of ~1.4 A.
+			 *
+			 * 49 releases at 48, a 2 C band, which roughly halves the
+			 * rest phase. This treats the symptom only -- there is
+			 * still no current taper below 50 C, because the vendor's
+			 * abcct policy is bound to a tzbts/mtktsAP zone that does
+			 * not exist on this board.
+			 *
+			 * If this chatters (charge enable toggling every few
+			 * seconds), back off to 48 rather than reverting to 47.
+			 */
+			max_charge_temp_minus_x_degree = <49>;
+			/*
+			 * BEHAVIOUR-PRESERVING, not a current increase. The
+			 * driver's ICHG table used to be wrong above code 3
+			 * and unscaled, so this property asked for 1050000 and
+			 * the chip was actually delivering ladder code 5. With
+			 * the table corrected and scaled to R2007 = 56 mOhm,
+			 * code 5 IS ~1396000 uA -- so this value keeps the
+			 * charge current exactly where it has always been.
+			 *
+			 * Do NOT raise it until (a) the cell's rated charge
+			 * C-rate is in hand -- 1396 mA into 1029 mAh is 1.36 C
+			 * and nothing on file says the cell tolerates it -- and
+			 * (b) the pack reaching 47 C on 276 mA of CV taper is
+			 * explained. The binding limit here is thermal, not the
+			 * charger IC.
+			 *
+			 * The value must be >= the ladder entry you want, NOT
+			 * merely near it: bmt_find_closest_level() ROUNDS DOWN
+			 * despite its name -- it returns the highest entry <=
+			 * the request. Code 5 on this board is exactly
+			 * 1396428 uA (1150000 * 68/56, truncated), so a request
+			 * of 1396000 lands on code 4 (1275000) and silently
+			 * costs 9%. Measured on device: it did. 1400000 sits
+			 * clear inside the code 5 band (1396428..1639284).
+			 */
+			ac_charger_current = <1400000>;
+			ac_charger_input_current = <1050000>;
+			charging_host_charger_current = <1050000>;
+
+			/*
+			 * REQUIRED for charging to make net progress. BC1.2 on this board
+			 * classifies the dock as SDP (usb_type:1), and mtk_basic_charger.c:
+			 * 173-179 sets BOTH input_current_limit and charging_current_limit
+			 * from usb_charger_current for SDP -- so the tree default of 500000
+			 * capped the whole input at 500 mA.
+			 *
+			 * That is why charging looked mode-dependent rather than broken:
+			 * with ~293 mA of system load in KPOC the battery got +207 mA, but
+			 * under a full Android boot the load is ~700 mA, so the battery
+			 * SUPPLIED the difference and reported -200 mA. Same cap, opposite
+			 * sign.
+			 *
+			 * Stock 4.19 had usb_charger_current = 500000 too (stock.dts:3858);
+			 * it reached its ~0.6 A by classifying the dock as non-standard AC
+			 * and using non_std_ac_charger_current = 1050000 (stock.dts:3861).
+			 * That property DOES NOT EXIST on 5.10 -- MTK removed it, and
+			 * nothing in mtk_charger.c or mtk_basic_charger.c reads it -- so the
+			 * non-std path cannot be recreated. Raising the SDP value to the same
+			 * 1050000 is the equivalent, and matches the ac_* values above.
+			 *
+			 * NB: this is a ceiling, not a request. Writes to
+			 * /sys/class/power_supply/mtk-master-charger/input_current_limit only
+			 * ever LOWER it (they set thermal_input_current_limit, applied as a
+			 * cap at mtk_charger.c:1129), so tuning upward needs a rebuild.
+			 *
+			 * Raised 1050000 -> 1400000 alongside
+			 * ac_charger_current for the same reason: BC1.2 calls
+			 * this dock SDP, so mtk_basic_charger.c takes the
+			 * *charging* current from here too, and the corrected
+			 * ICHG table would otherwise drop code 5 -> code 3 and
+			 * silently slow charging by ~26%. As an input limit
+			 * this value is unchanged in effect -- anything above
+			 * 50000 selects LIN_LIMIT "no limit". The dock's 400 mA
+			 * cap is enforced in the driver off CHG_DETECT_SUB, not
+			 * here, because the framework rewrites this every ~10 s.
+			 */
+			usb_charger_current = <1400000>;
+		};
+	};
+
+	/*
+	 * Stock 4.19 battery characterisation, transplanted from stock.dts:1232-1249.
+	 * The tree default (bat_setting/mt6765_battery_table_ext.dtsi, shared with
+	 * other boards) describes MTK's 3037 mAh reference cell; this board carries a
+	 * 1029 mAh cell with a 4.17 V full-charge OCV, so the reference curve gives
+	 * badly wrong SOC. Units: mah 0.1 mAh, voltage 0.1 mV, resistance 0.1 mOhm.
+	 *
+	 * ACTIVE_TABLE = 6, so mtk_battery.c:2094 reads t0..t5; all six must be
+	 * overridden or t1..t5 keep the reference cell. All six are identical here --
+	 * the vendor never characterised the cell over temperature, so SOC will read
+	 * optimistically in the cold. That matches stock behaviour exactly.
+	 *
+	 * _num = 100 while the table supplies 99 rows: this is how stock ships it.
+	 * fg_custom_parse_table() stops on the short read and back-fills row 100 from
+	 * row 99 (mtk_battery.c:1500). Do not "fix" the count.
+	 */
+	fragment@103 {
+		target = <&mtk_gauge>;
+
+		__overlay__ {
+			battery0_profile_t0_num = <100>;
+			battery0_profile_t0_col = <3>;
+			battery0_profile_t0 = <
+				    0 41700 1357    105 41650 1357    210 41600 1424
+				  315 41550 1448    420 41480 1471    525 41370 1481
+				  630 41280 1524    735 41180 1543    840 41090 1548
+				  945 41000 1514   1050 40910 1586   1155 40840 1629
+				 1260 40790 1710   1365 40760 1814   1470 40710 1871
+				 1575 40610 1786   1680 40460 1667   1785 40290 1662
+				 1890 40130 1681   1995 40010 1729   2100 39910 1614
+				 2205 39830 1695   2310 39770 1767   2415 39740 1786
+				 2520 39720 1790   2625 39690 1905   2730 39630 1857
+				 2835 39570 1733   2940 39510 1848   3045 39450 1829
+				 3150 39390 1829   3255 39330 1929   3360 39280 1910
+				 3465 39220 1852   3570 39160 1976   3675 39100 1952
+				 3780 39050 1962   3885 38990 2043   3990 38930 2052
+				 4095 38860 1986   4200 38790 1881   4305 38710 1838
+				 4410 38630 1762   4515 38550 1667   4620 38480 1605
+				 4725 38420 1548   4830 38360 1519   4935 38320 1500
+				 5040 38270 1486   5145 38240 1481   5250 38200 1481
+				 5355 38170 1481   5460 38130 1486   5565 38100 1495
+				 5670 38070 1500   5775 38040 1495   5880 38020 1462
+				 5985 37990 1514   6090 37970 1538   6195 37940 1552
+				 6300 37920 1576   6405 37900 1595   6510 37880 1610
+				 6615 37860 1624   6720 37840 1638   6825 37830 1643
+				 6930 37810 1643   7035 37790 1643   7140 37780 1652
+				 7245 37770 1662   7350 37740 1595   7455 37720 1510
+				 7560 37700 1524   7665 37660 1510   7770 37630 1438
+				 7875 37610 1471   7980 37570 1481   8085 37520 1410
+				 8190 37500 1457   8295 37470 1486   8400 37430 1438
+				 8505 37410 1500   8610 37370 1557   8715 37320 1571
+				 8820 37250 1514   8925 37210 1538   9030 37160 1605
+				 9135 37090 1614   9240 37000 1529   9345 36970 1524
+				 9450 36950 1586   9555 36940 1638   9660 36940 1695
+				 9765 36920 1767   9870 36910 1862   9975 36870 1957
+				10080 36740 2000  10185 36430 2057  10290 36070 2252
+			>;
+
+			battery0_profile_t1_num = <100>;
+			battery0_profile_t1_col = <3>;
+			battery0_profile_t1 = <
+				    0 41700 1357    105 41650 1357    210 41600 1424
+				  315 41550 1448    420 41480 1471    525 41370 1481
+				  630 41280 1524    735 41180 1543    840 41090 1548
+				  945 41000 1514   1050 40910 1586   1155 40840 1629
+				 1260 40790 1710   1365 40760 1814   1470 40710 1871
+				 1575 40610 1786   1680 40460 1667   1785 40290 1662
+				 1890 40130 1681   1995 40010 1729   2100 39910 1614
+				 2205 39830 1695   2310 39770 1767   2415 39740 1786
+				 2520 39720 1790   2625 39690 1905   2730 39630 1857
+				 2835 39570 1733   2940 39510 1848   3045 39450 1829
+				 3150 39390 1829   3255 39330 1929   3360 39280 1910
+				 3465 39220 1852   3570 39160 1976   3675 39100 1952
+				 3780 39050 1962   3885 38990 2043   3990 38930 2052
+				 4095 38860 1986   4200 38790 1881   4305 38710 1838
+				 4410 38630 1762   4515 38550 1667   4620 38480 1605
+				 4725 38420 1548   4830 38360 1519   4935 38320 1500
+				 5040 38270 1486   5145 38240 1481   5250 38200 1481
+				 5355 38170 1481   5460 38130 1486   5565 38100 1495
+				 5670 38070 1500   5775 38040 1495   5880 38020 1462
+				 5985 37990 1514   6090 37970 1538   6195 37940 1552
+				 6300 37920 1576   6405 37900 1595   6510 37880 1610
+				 6615 37860 1624   6720 37840 1638   6825 37830 1643
+				 6930 37810 1643   7035 37790 1643   7140 37780 1652
+				 7245 37770 1662   7350 37740 1595   7455 37720 1510
+				 7560 37700 1524   7665 37660 1510   7770 37630 1438
+				 7875 37610 1471   7980 37570 1481   8085 37520 1410
+				 8190 37500 1457   8295 37470 1486   8400 37430 1438
+				 8505 37410 1500   8610 37370 1557   8715 37320 1571
+				 8820 37250 1514   8925 37210 1538   9030 37160 1605
+				 9135 37090 1614   9240 37000 1529   9345 36970 1524
+				 9450 36950 1586   9555 36940 1638   9660 36940 1695
+				 9765 36920 1767   9870 36910 1862   9975 36870 1957
+				10080 36740 2000  10185 36430 2057  10290 36070 2252
+			>;
+
+			battery0_profile_t2_num = <100>;
+			battery0_profile_t2_col = <3>;
+			battery0_profile_t2 = <
+				    0 41700 1357    105 41650 1357    210 41600 1424
+				  315 41550 1448    420 41480 1471    525 41370 1481
+				  630 41280 1524    735 41180 1543    840 41090 1548
+				  945 41000 1514   1050 40910 1586   1155 40840 1629
+				 1260 40790 1710   1365 40760 1814   1470 40710 1871
+				 1575 40610 1786   1680 40460 1667   1785 40290 1662
+				 1890 40130 1681   1995 40010 1729   2100 39910 1614
+				 2205 39830 1695   2310 39770 1767   2415 39740 1786
+				 2520 39720 1790   2625 39690 1905   2730 39630 1857
+				 2835 39570 1733   2940 39510 1848   3045 39450 1829
+				 3150 39390 1829   3255 39330 1929   3360 39280 1910
+				 3465 39220 1852   3570 39160 1976   3675 39100 1952
+				 3780 39050 1962   3885 38990 2043   3990 38930 2052
+				 4095 38860 1986   4200 38790 1881   4305 38710 1838
+				 4410 38630 1762   4515 38550 1667   4620 38480 1605
+				 4725 38420 1548   4830 38360 1519   4935 38320 1500
+				 5040 38270 1486   5145 38240 1481   5250 38200 1481
+				 5355 38170 1481   5460 38130 1486   5565 38100 1495
+				 5670 38070 1500   5775 38040 1495   5880 38020 1462
+				 5985 37990 1514   6090 37970 1538   6195 37940 1552
+				 6300 37920 1576   6405 37900 1595   6510 37880 1610
+				 6615 37860 1624   6720 37840 1638   6825 37830 1643
+				 6930 37810 1643   7035 37790 1643   7140 37780 1652
+				 7245 37770 1662   7350 37740 1595   7455 37720 1510
+				 7560 37700 1524   7665 37660 1510   7770 37630 1438
+				 7875 37610 1471   7980 37570 1481   8085 37520 1410
+				 8190 37500 1457   8295 37470 1486   8400 37430 1438
+				 8505 37410 1500   8610 37370 1557   8715 37320 1571
+				 8820 37250 1514   8925 37210 1538   9030 37160 1605
+				 9135 37090 1614   9240 37000 1529   9345 36970 1524
+				 9450 36950 1586   9555 36940 1638   9660 36940 1695
+				 9765 36920 1767   9870 36910 1862   9975 36870 1957
+				10080 36740 2000  10185 36430 2057  10290 36070 2252
+			>;
+
+			battery0_profile_t3_num = <100>;
+			battery0_profile_t3_col = <3>;
+			battery0_profile_t3 = <
+				    0 41700 1357    105 41650 1357    210 41600 1424
+				  315 41550 1448    420 41480 1471    525 41370 1481
+				  630 41280 1524    735 41180 1543    840 41090 1548
+				  945 41000 1514   1050 40910 1586   1155 40840 1629
+				 1260 40790 1710   1365 40760 1814   1470 40710 1871
+				 1575 40610 1786   1680 40460 1667   1785 40290 1662
+				 1890 40130 1681   1995 40010 1729   2100 39910 1614
+				 2205 39830 1695   2310 39770 1767   2415 39740 1786
+				 2520 39720 1790   2625 39690 1905   2730 39630 1857
+				 2835 39570 1733   2940 39510 1848   3045 39450 1829
+				 3150 39390 1829   3255 39330 1929   3360 39280 1910
+				 3465 39220 1852   3570 39160 1976   3675 39100 1952
+				 3780 39050 1962   3885 38990 2043   3990 38930 2052
+				 4095 38860 1986   4200 38790 1881   4305 38710 1838
+				 4410 38630 1762   4515 38550 1667   4620 38480 1605
+				 4725 38420 1548   4830 38360 1519   4935 38320 1500
+				 5040 38270 1486   5145 38240 1481   5250 38200 1481
+				 5355 38170 1481   5460 38130 1486   5565 38100 1495
+				 5670 38070 1500   5775 38040 1495   5880 38020 1462
+				 5985 37990 1514   6090 37970 1538   6195 37940 1552
+				 6300 37920 1576   6405 37900 1595   6510 37880 1610
+				 6615 37860 1624   6720 37840 1638   6825 37830 1643
+				 6930 37810 1643   7035 37790 1643   7140 37780 1652
+				 7245 37770 1662   7350 37740 1595   7455 37720 1510
+				 7560 37700 1524   7665 37660 1510   7770 37630 1438
+				 7875 37610 1471   7980 37570 1481   8085 37520 1410
+				 8190 37500 1457   8295 37470 1486   8400 37430 1438
+				 8505 37410 1500   8610 37370 1557   8715 37320 1571
+				 8820 37250 1514   8925 37210 1538   9030 37160 1605
+				 9135 37090 1614   9240 37000 1529   9345 36970 1524
+				 9450 36950 1586   9555 36940 1638   9660 36940 1695
+				 9765 36920 1767   9870 36910 1862   9975 36870 1957
+				10080 36740 2000  10185 36430 2057  10290 36070 2252
+			>;
+
+			battery0_profile_t4_num = <100>;
+			battery0_profile_t4_col = <3>;
+			battery0_profile_t4 = <
+				    0 41700 1357    105 41650 1357    210 41600 1424
+				  315 41550 1448    420 41480 1471    525 41370 1481
+				  630 41280 1524    735 41180 1543    840 41090 1548
+				  945 41000 1514   1050 40910 1586   1155 40840 1629
+				 1260 40790 1710   1365 40760 1814   1470 40710 1871
+				 1575 40610 1786   1680 40460 1667   1785 40290 1662
+				 1890 40130 1681   1995 40010 1729   2100 39910 1614
+				 2205 39830 1695   2310 39770 1767   2415 39740 1786
+				 2520 39720 1790   2625 39690 1905   2730 39630 1857
+				 2835 39570 1733   2940 39510 1848   3045 39450 1829
+				 3150 39390 1829   3255 39330 1929   3360 39280 1910
+				 3465 39220 1852   3570 39160 1976   3675 39100 1952
+				 3780 39050 1962   3885 38990 2043   3990 38930 2052
+				 4095 38860 1986   4200 38790 1881   4305 38710 1838
+				 4410 38630 1762   4515 38550 1667   4620 38480 1605
+				 4725 38420 1548   4830 38360 1519   4935 38320 1500
+				 5040 38270 1486   5145 38240 1481   5250 38200 1481
+				 5355 38170 1481   5460 38130 1486   5565 38100 1495
+				 5670 38070 1500   5775 38040 1495   5880 38020 1462
+				 5985 37990 1514   6090 37970 1538   6195 37940 1552
+				 6300 37920 1576   6405 37900 1595   6510 37880 1610
+				 6615 37860 1624   6720 37840 1638   6825 37830 1643
+				 6930 37810 1643   7035 37790 1643   7140 37780 1652
+				 7245 37770 1662   7350 37740 1595   7455 37720 1510
+				 7560 37700 1524   7665 37660 1510   7770 37630 1438
+				 7875 37610 1471   7980 37570 1481   8085 37520 1410
+				 8190 37500 1457   8295 37470 1486   8400 37430 1438
+				 8505 37410 1500   8610 37370 1557   8715 37320 1571
+				 8820 37250 1514   8925 37210 1538   9030 37160 1605
+				 9135 37090 1614   9240 37000 1529   9345 36970 1524
+				 9450 36950 1586   9555 36940 1638   9660 36940 1695
+				 9765 36920 1767   9870 36910 1862   9975 36870 1957
+				10080 36740 2000  10185 36430 2057  10290 36070 2252
+			>;
+
+			battery0_profile_t5_num = <100>;
+			battery0_profile_t5_col = <3>;
+			battery0_profile_t5 = <
+				    0 41700 1357    105 41650 1357    210 41600 1424
+				  315 41550 1448    420 41480 1471    525 41370 1481
+				  630 41280 1524    735 41180 1543    840 41090 1548
+				  945 41000 1514   1050 40910 1586   1155 40840 1629
+				 1260 40790 1710   1365 40760 1814   1470 40710 1871
+				 1575 40610 1786   1680 40460 1667   1785 40290 1662
+				 1890 40130 1681   1995 40010 1729   2100 39910 1614
+				 2205 39830 1695   2310 39770 1767   2415 39740 1786
+				 2520 39720 1790   2625 39690 1905   2730 39630 1857
+				 2835 39570 1733   2940 39510 1848   3045 39450 1829
+				 3150 39390 1829   3255 39330 1929   3360 39280 1910
+				 3465 39220 1852   3570 39160 1976   3675 39100 1952
+				 3780 39050 1962   3885 38990 2043   3990 38930 2052
+				 4095 38860 1986   4200 38790 1881   4305 38710 1838
+				 4410 38630 1762   4515 38550 1667   4620 38480 1605
+				 4725 38420 1548   4830 38360 1519   4935 38320 1500
+				 5040 38270 1486   5145 38240 1481   5250 38200 1481
+				 5355 38170 1481   5460 38130 1486   5565 38100 1495
+				 5670 38070 1500   5775 38040 1495   5880 38020 1462
+				 5985 37990 1514   6090 37970 1538   6195 37940 1552
+				 6300 37920 1576   6405 37900 1595   6510 37880 1610
+				 6615 37860 1624   6720 37840 1638   6825 37830 1643
+				 6930 37810 1643   7035 37790 1643   7140 37780 1652
+				 7245 37770 1662   7350 37740 1595   7455 37720 1510
+				 7560 37700 1524   7665 37660 1510   7770 37630 1438
+				 7875 37610 1471   7980 37570 1481   8085 37520 1410
+				 8190 37500 1457   8295 37470 1486   8400 37430 1438
+				 8505 37410 1500   8610 37370 1557   8715 37320 1571
+				 8820 37250 1514   8925 37210 1538   9030 37160 1605
+				 9135 37090 1614   9240 37000 1529   9345 36970 1524
+				 9450 36950 1586   9555 36940 1638   9660 36940 1695
+				 9765 36920 1767   9870 36910 1862   9975 36870 1957
+				10080 36740 2000  10185 36430 2057  10290 36070 2252
+			>;
+
+			/*
+			 * The real cell is 1029 mAh; the driver default is MTK's
+			 * 2946 mAh reference pack, which is what makes charge_full
+			 * read 2946000 uAh. Read as a flat MAX_TABLE(10) x
+			 * TOTAL_BATTERY_NUMBER(4) array (mtk_battery.c:1940-1953),
+			 * so only indices 0,4,..36 are used while battery_id is 0.
+			 * Units are mAh, not the 0.1 mAh the OCV table above uses.
+			 *
+			 * Inert on this board -- QMAX_SEL is 1, so the profile is
+			 * built from vboot and q_max only feeds reporting. Set
+			 * anyway: leaving it default would keep the 2646 reference
+			 * value live if QMAX_SEL ever flips to 0.
+			 */
+			g_Q_MAX = <
+				1029 1029 1029 1029 1029 1029 1029 1029 1029 1029
+				1029 1029 1029 1029 1029 1029 1029 1029 1029 1029
+				1029 1029 1029 1029 1029 1029 1029 1029 1029 1029
+				1029 1029 1029 1029 1029 1029 1029 1029 1029 1029
+			>;
+			g_Q_MAX_H_CURRENT = <
+				1029 1029 1029 1029 1029 1029 1029 1029 1029 1029
+				1029 1029 1029 1029 1029 1029 1029 1029 1029 1029
+				1029 1029 1029 1029 1029 1029 1029 1029 1029 1029
+				1029 1029 1029 1029 1029 1029 1029 1029 1029 1029
+			>;
+		};
+	};
+
+
+	fragment@104 {
+		target = <&mtk_leds>;
+
+		__overlay__ {
+			/*
+			 * The base mt6765.dts (like mt6789/mt6833) declares
+			 * mtk_leds with a "backlight" child and a label but NO
+			 * compatible, so nothing ever bound to it and
+			 * /sys/class/leds/lcd-backlight never appeared -- which
+			 * is why brightness was stuck and had to be pinned at
+			 * 100% by a system overlay.
+			 *
+			 * "mediatek,disp-leds" is the right variant for this
+			 * panel: leds-mtk-disp.c routes it through
+			 * mtkfb_set_backlight_level() (mtk_debug.c:492) into the
+			 * panel's .set_backlight_cmdq, i.e. DCS 0x51
+			 * SET_DISPLAY_BRIGHTNESS. This is a self-emissive AMOLED,
+			 * so there is no PWM backlight to drive -- do not use
+			 * "mediatek,pwm-leds".
+			 */
+			compatible = "mediatek,disp-leds";
+
+			backlight {
+				label = "lcd-backlight";
+				max-brightness = <255>;
+				/*
+				 * MUST be 255, not the base DTS's 1023.
+				 * leds-mtk.c:242 scales a request as
+				 *   max_hw_brightness * brightness / max_brightness
+				 * and panel-icna3311-cmd.c's lcm_setbacklight_cmdq()
+				 * puts the result in a SINGLE BYTE (bl_tb0[1] = level)
+				 * of the DCS 0x51 payload. With 1023 the scaled value
+				 * overflows 8 bits: 255 -> 1023 -> 0xFF happens to be
+				 * right, but 128 -> 513 -> 0x01 (nearly off) and
+				 * 64 -> 256 -> 0x00 (off). Only near-maximum worked,
+				 * which is exactly the symptom.
+				 */
+				max-hw-brightness = <255>;
+			};
+		};
+	};
+
+	/*
+	 * SCP SPI0 pinmux -- REQUIRED for the accelerometer/gyroscope.
+	 *
+	 * The QMI8658 accel+gyro is wired to the SCP's SPI0, not to any AP bus
+	 * (qmi8658.c uses spiQueueRead/spiBatchTxRx, and cust_accGyro.c gives it
+	 * no i2c_addr). Its bus index comes from cust_accGyro.c's `.i2c_num = 0`,
+	 * which qmi8658.c:1703 passes straight to spiMasterRequest() -- i.e. SCP
+	 * SPI0.
+	 *
+	 * The SCP firmware does NOT mux these pins itself: the only code that
+	 * writes SCP_SPI0_GPIO_BASE is spi_gpio_set() in
+	 * drivers/CM4_A/mt6765/spi/src/spichre-plat.c, and the whole function sits
+	 * behind `#if defined(CFG_SLT_SUPPORT) || defined(SPI_TEST_DEBUG)` ("Used
+	 * for SCP SPI SLT and DVT Call"). So the AP has to do it, and nothing did:
+	 * /sys/kernel/debug/pinctrl/.../pins showed GPIO13-16 in mode 0 (plain
+	 * GPIO), MUX UNCLAIMED. The SCP's WHO_AM_I read therefore talked to
+	 * nothing, failed its 3 retries at qmi8658.c:1705, and reported
+	 * ERR_CASE_ACC_GYR_INIT (926006001) -- the "QMI8658 error" in dmesg --
+	 * leaving sensor(0)/sensor(4) unregistered and no ACCELEROMETER or
+	 * GYROSCOPE in dumpsys sensorservice.
+	 *
+	 * Pin set: spichre-plat.c documents three alternatives for SCP SPI0.
+	 * muxId 1 (GPIO17-20) is impossible here -- 17/18/20 are the former RGB LED
+	 * pins and 19 is the 1V8 enable. muxId 2 (GPIO21-24) is
+	 * already taken by 11013000.spi3, the WK2xxx daughter-board bridge
+	 * (confirmed live in pinmux-pins, mode 1/func1). That leaves muxId 0,
+	 * GPIO13-16, which are free and whose func3 is literally SCP_SPI0_*
+	 * (mt6765-pinfunc.h).
+	 *
+	 * Raw values because this overlay has no #include: MTK_PIN_NO(n)|func
+	 * encodes as (n << 8) | func, so func3 on GPIO13..16 is 0x0D03..0x1003.
+	 */
+	fragment@105 {
+		target = <&pio>;
+
+		__overlay__ {
+
+			scp_spi0_pins_default: scpspi0default {
+
+				pins_cmd_dat {
+					pinmux = <0x0D03>,	/* GPIO13 SCP_SPI0_MI */
+						 <0x0E03>,	/* GPIO14 SCP_SPI0_CS */
+						 <0x0F03>,	/* GPIO15 SCP_SPI0_MO */
+						 <0x1003>;	/* GPIO16 SCP_SPI0_CK */
+					bias-disable;
+				};
+			};
+		};
+	};
+
+	/*
+	 * scp@10500000 has no label in mt6765.dts, hence target-path. The driver
+	 * core applies the "default" pinctrl state in pinctrl_bind_pins() before
+	 * probe, so no change to the SCP driver is needed for this to take effect.
+	 */
+	fragment@106 {
+		target-path = "/scp@10500000";
+
+		__overlay__ {
+			pinctrl-names = "default";
+			pinctrl-0 = <&scp_spi0_pins_default>;
+		};
+	};
+
+	/*
+	 * Type-C host role. The WUSB3801 CC controller (U6901, i2c6/0x60) runs
+	 * DRP with no driver bound, and its ID output reaches the SoC on GPIO41
+	 * (ball AB27, "IDDIG"), pulled up 10k to VIO18_PMU by R6902. Measured
+	 * 2026-08-20 with a bus-powered Type-C peripheral attached: pin 41 goes
+	 * low, REG03=0x01 (INT_ATTACH), REG04=0x06 (partner SNK on CC2).
+	 *
+	 * Flag is 0 = ACTIVE_HIGH deliberately, NOT ACTIVE_LOW:
+	 * mtk_usb_extcon_detect_cable() selects USB_ROLE_HOST when
+	 * gpiod_get_value() returns 0, and that value already has the flag
+	 * applied -- ACTIVE_LOW would invert the host state into USB_ROLE_NONE.
+	 * Matches MTK's own reference binding at mt6739.dts:3049.
+	 *
+	 * Requesting the pin as a gpiod re-muxes it from IDDIG (mode 1) to plain
+	 * GPIO (mode 0). That is fine: nothing consumes the PHY-internal IDDIG
+	 * comparator (IDDIG_INT_STATUS is defined but referenced nowhere).
+	 *
+	 * NOTE: there is still no VBUS source, so only SELF-POWERED peripherals
+	 * will enumerate until hl7005_charger_enable_otg() is wired up as a
+	 * regulator and referenced by vbus-supply on the musb node.
+	 */
+	fragment@107 {
+		target = <&extcon_usb>;
+
+		__overlay__ {
+			id-gpios = <&pio 0x29 0x00>;
+		};
+	};
+
+	/*
+	 * Give musb a real VBUS regulator. Without this, musb_core.c's
+	 * devm_regulator_get(dev, "vbus") binds the DUMMY regulator -- not
+	 * NULL -- so mt_usb_set_vbus()'s "if (!vbus)" guard misses it and every
+	 * host teardown called regulator_disable() unbalanced, spewing
+	 * "unbalanced disables for regulator-dummy" and setting the W taint
+	 * bit. It is also what actually powers a bus-powered peripheral.
+	 */
+	fragment@108 {
+		target = <&usb>;
+
+		__overlay__ {
+			vbus-supply = <&otg_vbus>;
+		};
+	};
+
+	/*
+	 * Low-battery CPU throttle, sized for the 1029 mAh cell (OCV floor
+	 * 3607 mV, ~200 mOhm). The base 3400/3250/3100 is a 3.0 V-cutoff phone
+	 * pack and sits below the gauge's own 3450 mV low-voltage shutdown, so it
+	 * never fired. lv1 is the trigger, lv2 the next step, hv the release.
+	 * lv1 stays 100 mV above that 3450 mV shutdown arm; 150 mV of hysteresis
+	 * (~0.75 A shed at 200 mOhm) keeps the cap from cycling under load.
+	 * Node has no label in mt6765.dts, hence target-path.
+	 */
+	fragment@109 {
+		target-path = "/low_battery_throttling";
+
+		__overlay__ {
+			hv_thd_volt = <3700>;
+			lv1_thd_volt = <3550>;
+			lv2_thd_volt = <3450>;
+		};
+	};
+
+	/*
+	 * Battery over-current CPU throttle. oc-thd-l is the discharge trigger,
+	 * oc-thd-h the release (mA; the driver programs 95% of each). The base
+	 * 5500/4670 is ~5 C on this cell and unreachable. 1500 mA (~1.5 C) is
+	 * above every post-SVS load and below the 1.8 A peak that once browned
+	 * the board out; the release sits ~MTK's own gap lower. No pack
+	 * discharge rating is on file: both values are unverified.
+	 */
+	fragment@110 {
+		target-path = "/pwrap@1000d000/main_pmic/mtk_battery_oc_throttling";
+
+		__overlay__ {
+			oc-thd-l = <1500>;
+			oc-thd-h = <800>;
+		};
+	};
+
+};

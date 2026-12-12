@@ -1,0 +1,88 @@
+﻿drivers/clk/mediatek/Kconfig:164:config COMMON_CLK_MT6765
+drivers/clk/mediatek/Kconfig:165:       bool "Clock driver for MediaTek MT6765"
+drivers/clk/mediatek/Kconfig:170:         This driver supports MediaTek MT6765 basic clocks.
+drivers/clk/mediatek/Kconfig:172:config COMMON_CLK_MT6765_AUDIOSYS
+drivers/clk/mediatek/Kconfig:173:       tristate "Clock driver for MediaTek MT6765 audiosys"
+drivers/clk/mediatek/Kconfig:174:       depends on COMMON_CLK_MT6765
+drivers/clk/mediatek/Kconfig:176:         This driver supports MediaTek MT6765 audiosys clocks.
+drivers/clk/mediatek/Kconfig:178:config COMMON_CLK_MT6765_CAMSYS
+drivers/clk/mediatek/Kconfig:179:       tristate "Clock driver for MediaTek MT6765 camsys"
+drivers/clk/mediatek/Kconfig:180:       depends on COMMON_CLK_MT6765
+drivers/clk/mediatek/Kconfig:182:         This driver supports MediaTek MT6765 camsys clocks.
+drivers/clk/mediatek/Kconfig:184:config COMMON_CLK_MT6765_GCESYS
+drivers/clk/mediatek/Kconfig:185:       tristate "Clock driver for MediaTek MT6765 gcesys"
+drivers/clk/mediatek/Kconfig:186:       depends on COMMON_CLK_MT6765
+drivers/clk/mediatek/Kconfig:188:         This driver supports MediaTek MT6765 gcesys clocks.
+drivers/clk/mediatek/Kconfig:190:config COMMON_CLK_MT6765_MMSYS
+drivers/clk/mediatek/Kconfig:191:       tristate "Clock driver for MediaTek MT6765 mmsys"
+drivers/clk/mediatek/Kconfig:192:       depends on COMMON_CLK_MT6765
+drivers/clk/mediatek/Kconfig:194:         This driver supports MediaTek MT6765 mmsys clocks.
+drivers/clk/mediatek/Kconfig:196:config COMMON_CLK_MT6765_IMGSYS
+drivers/clk/mediatek/Kconfig:197:       tristate "Clock driver for MediaTek MT6765 imgsys"
+drivers/clk/mediatek/Kconfig:198:       depends on COMMON_CLK_MT6765
+drivers/clk/mediatek/Kconfig:200:         This driver supports MediaTek MT6765 imgsys clocks.
+drivers/clk/mediatek/Kconfig:202:config COMMON_CLK_MT6765_VCODECSYS
+drivers/clk/mediatek/Kconfig:203:       tristate "Clock driver for MediaTek MT6765 vcodecsys"
+drivers/clk/mediatek/Kconfig:204:       depends on COMMON_CLK_MT6765
+drivers/clk/mediatek/Kconfig:206:         This driver supports MediaTek MT6765 vcodecsys clocks.
+drivers/clk/mediatek/Kconfig:208:config COMMON_CLK_MT6765_MFGSYS
+drivers/clk/mediatek/Kconfig:209:       tristate "Clock driver for MediaTek MT6765 mfgsys"
+drivers/clk/mediatek/Kconfig:210:       depends on COMMON_CLK_MT6765
+drivers/clk/mediatek/Kconfig:212:         This driver supports MediaTek MT6765 mfgsys clocks.
+drivers/clk/mediatek/Kconfig:214:config COMMON_CLK_MT6765_MIPI0ASYS
+drivers/clk/mediatek/Kconfig:215:       tristate "Clock driver for MediaTek MT6765 mipi0asys"
+drivers/clk/mediatek/Kconfig:216:       depends on COMMON_CLK_MT6765
+drivers/clk/mediatek/Kconfig:218:         This driver supports MediaTek MT6765 mipi0asys clocks.
+drivers/clk/mediatek/Kconfig:220:config COMMON_CLK_MT6765_MIPI0BSYS
+drivers/clk/mediatek/Kconfig:221:       tristate "Clock driver for MediaTek MT6765 mipi0bsys"
+drivers/clk/mediatek/Kconfig:222:       depends on COMMON_CLK_MT6765
+drivers/clk/mediatek/Kconfig:224:         This driver supports MediaTek MT6765 mipi0bsys clocks.
+drivers/clk/mediatek/Kconfig:226:config COMMON_CLK_MT6765_MIPI1ASYS
+drivers/clk/mediatek/Kconfig:227:       tristate "Clock driver for MediaTek MT6765 mipi1asys"
+drivers/clk/mediatek/Kconfig:228:       depends on COMMON_CLK_MT6765
+drivers/clk/mediatek/Kconfig:230:         This driver supports MediaTek MT6765 mipi1asys clocks.
+drivers/clk/mediatek/Kconfig:232:config COMMON_CLK_MT6765_MIPI1BSYS
+drivers/clk/mediatek/Kconfig:233:       tristate "Clock driver for MediaTek MT6765 mipi1bsys"
+drivers/clk/mediatek/Kconfig:234:       depends on COMMON_CLK_MT6765
+drivers/clk/mediatek/Kconfig:236:         This driver supports MediaTek MT6765 mipi1bsys clocks.
+drivers/clk/mediatek/Kconfig:238:config COMMON_CLK_MT6765_MIPI2ASYS
+drivers/clk/mediatek/Kconfig:239:       tristate "Clock driver for MediaTek MT6765 mipi2asys"
+drivers/clk/mediatek/Kconfig:240:       depends on COMMON_CLK_MT6765
+drivers/clk/mediatek/Kconfig:242:         This driver supports MediaTek MT6765 mipi2asys clocks.
+drivers/clk/mediatek/Kconfig:244:config COMMON_CLK_MT6765_MIPI2BSYS
+drivers/clk/mediatek/Kconfig:245:       tristate "Clock driver for MediaTek MT6765 mipi2bsys"
+drivers/clk/mediatek/Kconfig:246:       depends on COMMON_CLK_MT6765
+drivers/clk/mediatek/Kconfig:248:         This driver supports MediaTek MT6765 mipi2bsys clocks.
+drivers/gpu/img-rogue-mtk/Kconfig:3:	tristate "MediaTek PowerVR Rogue DDK 1.13 (pvrsrvkm) for MT6765"
+drivers/nvmem/Kconfig:335:	  "atag,devinfo" property of /chosen, for SoCs such as the MT6765
+drivers/pinctrl/mediatek/Kconfig:136:config PINCTRL_MT6765
+drivers/pinctrl/mediatek/Kconfig:137:	tristate "MediaTek MT6765 pin control"
+drivers/soc/mediatek/Kconfig:82:config MTK_MT6765_MCDI
+drivers/soc/mediatek/Kconfig:83:	bool "MediaTek MT6765 MCDI CPU power-down"
+drivers/soc/mediatek/Kconfig:87:	  On MT6765 the SSPM, not ATF, powers CPU cores off for PSCI
+drivers/soc/mediatek/Kconfig:93:config MTK_MT6765_SPM_SLEEP
+drivers/soc/mediatek/Kconfig:94:	bool "MediaTek MT6765 SPM system suspend"
+drivers/soc/mediatek/Kconfig:95:	depends on MTK_MT6765_MCDI && SUSPEND && ARM64
+drivers/staging/mtk-ccci/Kconfig:3:	tristate "Rabbit r1 MT6765 modem bring-up probe"
+drivers/staging/mtk-ccci/Kconfig:8:	  Bring-up tool for the integrated MD1 modem of the MT6765. It
+drivers/staging/mtk-ccci/Kconfig:19:	tristate "MediaTek MT6765 CCCI modem interface (vendor port)"
+drivers/staging/mtk-ccci/Kconfig:24:	  Port of the CCCI driver stack of the stock MT6765 Linux 4.19
+drivers/staging/mtk-ccci/Kconfig:42:	bool "CDMA2000 (C2K) support in the MT6765 modem"
+drivers/staging/mtk-ccci/Kconfig:46:	  The stock MT6765 modem image is built with C2K; this keeps the
+drivers/staging/mtk-connectivity/Kconfig:3:	bool "MediaTek MT6765 CONSYS connectivity (WMT/STP, gen4m, BT, GPS)"
+drivers/staging/mtk-connectivity/Kconfig:7:	  the stock Rabbit R1 (MT6765, CONNAC 1.x "soc1_0" CONSYS): the
+drivers/staging/mtk-connectivity/Kconfig:33:	  Powers the MT6765 CONSYS on through the CONN power domain and the
+drivers/staging/mtk-connectivity/Kconfig:68:	  The MediaTek gen4m cfg80211 driver for the MT6765 CONSYS Wi-Fi
+drivers/staging/mtk-connectivity/Kconfig:78:	  Bluetooth channel of the MT6765 CONSYS, so that the kernel
+drivers/staging/mtk-connectivity/Kconfig:88:	  Provides /dev/stpgps, which powers the GPS function of the MT6765
+drivers/staging/mtk-ged/Kconfig:7:	  driver from the MT6765 Linux 4.19 vendor kernel, as used by the
+drivers/staging/mtk-vcodec-compat/Kconfig:3:	tristate "MediaTek MT6765 /dev/Vcodec for the stock video codec blobs"
+drivers/staging/mtk-vcodec-compat/Kconfig:8:	  Provides /dev/Vcodec with the ioctl ABI of the MT6765 Linux 4.19
+sound/soc/mediatek/Kconfig:49:config SND_SOC_MT6765
+sound/soc/mediatek/Kconfig:50:	tristate "ASoC support for Mediatek MT6765 chip"
+sound/soc/mediatek/Kconfig:56:	  This adds ASoC platform driver support for the Mediatek MT6765
+sound/soc/mediatek/Kconfig:61:config SND_SOC_MT6765_MT6357
+sound/soc/mediatek/Kconfig:62:	tristate "ASoC Audio driver for MT6765 with MT6357 codec"
+sound/soc/mediatek/Kconfig:63:	depends on SND_SOC_MT6765 && MTK_PMIC_WRAP
+sound/soc/mediatek/Kconfig:66:	  This adds the ASoC machine driver for Mediatek MT6765 boards
+

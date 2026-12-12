@@ -1,0 +1,230 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Xiaomi Redmi 9A (dandelion) — MediaTek MT6762G (MT6765 family)
+ *
+ * First-boot device tree.  Scope is deliberately narrow: personality of the
+ * SoC plus the three things a bring-up needs — a serial console that comes up
+ * before the driver core, a PMIC link that registers the regulators, and the
+ * eMMC that carries the rootfs.  Display, touch, charger, fingerprint, camera
+ * and connectivity are intentionally absent; every one of them can hang the
+ * probe path and none of them is needed to reach a shell.
+ *
+ * Nothing here is copied verbatim from the vendor tree: the vendor DTS is used
+ * only as a source of measured facts (register windows, interrupt lines,
+ * supplies).  Its compatible strings, properties and node layout are all
+ * vendor-specific and are not understood by mainline drivers.
+ *
+ * Facts and their provenance are documented in
+ * E:\dandelion-6.12\docs\05-dandelion-dts.md
+ */
+
+/dts-v1/;
+
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/interrupt-controller/arm-gic.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+#include <dt-bindings/pinctrl/mt65xx.h>
+#include <dt-bindings/pinctrl/mediatek,mt6765-pinfunc.h>
+
+#include "mt6765.dtsi"
+#include "mt6357.dtsi"
+
+/ {
+	model = "Xiaomi Redmi 9A";
+	compatible = "xiaomi,dandelion", "mediatek,mt6762", "mediatek,mt6765";
+	chassis-type = "handset";
+
+	aliases {
+		mmc0 = &mmc0;
+	};
+
+	reserved-memory {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		ramoops@47c90000 {
+			compatible = "ramoops";
+			reg = <0 0x47c90000 0 0xe0000>;
+			record-size = <0x20000>;
+			console-size = <0x60000>;
+			pmsg-size = <0x20000>;
+			no-map;
+		};
+	};
+
+};
+
+/*
+ * Console.  No pinctrl: the vendor DTS does not describe UART0 pins either,
+ * so the bootloader is what leaves GPIO95/96 muxed to URXD0/UTXD0.  Adding a
+ * guessed mux here would only be able to make things worse, and if the port
+ * comes up silent the first thing to check is that preloader/ LK still does
+ * this on our unit.
+ */
+&uart0 {
+	status = "okay";
+};
+
+/*
+ * mt6765.dtsi already names this node "reset-controller" and mtk_wdt really
+ * does register a reset provider for TOPRGU, but the dtsi never declares the
+ * cell count, so a phandle reference from anywhere else fails to resolve.
+ * The pwrap workaround below needs it; declaring it is the honest description
+ * of what the node is.
+ */
+&watchdog {
+	#reset-cells = <1>;
+};
+
+/*
+ * PMIC wrapper.  mt6357.dtsi hangs the PMIC off this node, and mt6397-core
+ * needs the MFD regmap that pwrap_probe() creates for its child — no wrapper,
+ * no regulators, no eMMC power.  Keeping it okay is what makes the rest of
+ * this file meaningful.
+ *
+ * MT6765 has no PMIC-WRAP reset line, but 6.12's pwrap_mt6765 declares
+ * PWRAP_CAP_RESET.  Upstream takes it with the non-optional
+ * devm_reset_control_get(), which fails with -ENOENT when the node has no
+ * reset-names and leaves the PMIC without a regmap.  The driver in this tree
+ * was changed to devm_reset_control_get_optional() (see
+ * docs/04-driver-patches.md), so no reset handle is described here.
+ */
+&pwrap {
+	status = "okay";
+};
+
+/*
+ * The PMIC's interrupt line is GPIO144, active high, and mt6397-core refuses
+ * to probe without it: it calls platform_get_irq() unconditionally and bails
+ * out if there is no interrupt.  Same wiring as the vendor DT (GPIO 144,
+ * IRQ_TYPE_LEVEL_HIGH).
+ */
+&mt6357_pmic {
+	interrupt-controller;
+	interrupt-parent = <&pio>;
+	interrupts = <144 IRQ_TYPE_LEVEL_HIGH>;
+	#interrupt-cells = <2>;
+};
+
+/*
+ * eMMC (MSDC0).  bus-width and max-frequency come from the vendor DTS
+ * (bus-width = 8, max-frequency = 0xbebc200 = 200 MHz); the capability flags
+ * are the subset the part is known to do.  HS400 is deliberately left off for
+ * the first boot — it needs a pad-delay value that has to be measured, and
+ * HS200 already gives a rootfs that reads faster than the console can print.
+ *
+ * vmmc is VEMC (the switchable 3.3/1.8 V card supply), vqmmc is VIO18 (fixed
+ * 1.8 V IO).  Both are MT6357 LDOs, so this node only works once the PMIC
+ * above has probed.
+ */
+&mmc0 {
+	status = "okay";
+
+	pinctrl-names = "default", "state_uhs";
+	pinctrl-0 = <&mmc0_pins_default>;
+	pinctrl-1 = <&mmc0_pins_uhs>;
+
+	bus-width = <8>;
+	max-frequency = <200000000>;
+	non-removable;
+	no-sd;
+	no-sdio;
+	cap-mmc-highspeed;
+	mmc-ddr-1_8v;
+	mmc-hs200-1_8v;
+
+	vmmc-supply = <&mt6357_vemc_reg>;
+	vqmmc-supply = <&mt6357_vio18_reg>;
+};
+
+/*
+ * MSDC0 pinmux.  The vendor DTS does not contain one — its pinctrl states
+ * only carry drive-strength, because preloader leaves the pads muxed.  On a
+ * mainline kernel that dependency is not acceptable, so the mux is written
+ * out here from the pad function the boot firmware selects on this board
+ * (every pad in GPIO122..133 is at function 1).
+ *
+ * Function 1 is not one uniform name: on the pads that have an AUX1 alias the
+ * function-1 signal is AUX1_MSDC0_*, and on the rest it is the plain
+ * MSDC0_* name.  Both spellings appear below for that reason; they are the
+ * same mux value, and picking "all AUX1" or "all plain" would silently swap
+ * DAT lines.
+ */
+&pio {
+	mmc0_pins_default: mmc0-pins-default {
+		pins-cmd-dat {
+			pinmux = <PINMUX_GPIO122__FUNC_AUX1_MSDC0_CMD>,
+				 <PINMUX_GPIO123__FUNC_MSDC0_DAT0>,
+				 <PINMUX_GPIO128__FUNC_MSDC0_DAT1>,
+				 <PINMUX_GPIO125__FUNC_MSDC0_DAT2>,
+				 <PINMUX_GPIO132__FUNC_AUX1_MSDC0_DAT3>,
+				 <PINMUX_GPIO126__FUNC_MSDC0_DAT4>,
+				 <PINMUX_GPIO129__FUNC_MSDC0_DAT5>,
+				 <PINMUX_GPIO127__FUNC_MSDC0_DAT6>,
+				 <PINMUX_GPIO130__FUNC_AUX1_MSDC0_DAT7>;
+			bias-pull-up = <MTK_PUPD_SET_R1R0_01>;
+			drive-strength = <3>;
+			input-enable;
+		};
+
+		pins-clk {
+			pinmux = <PINMUX_GPIO124__FUNC_AUX1_MSDC0_CLK>;
+			drive-strength = <3>;
+			bias-pull-down = <MTK_PUPD_SET_R1R0_10>;
+		};
+
+		pins-rst {
+			pinmux = <PINMUX_GPIO133__FUNC_AUX1_MSDC0_RSTB>;
+			drive-strength = <3>;
+			bias-pull-down = <MTK_PUPD_SET_R1R0_01>;
+		};
+	};
+
+	mmc0_pins_uhs: mmc0-pins-uhs {
+		pins-cmd-dat {
+			pinmux = <PINMUX_GPIO122__FUNC_AUX1_MSDC0_CMD>,
+				 <PINMUX_GPIO123__FUNC_MSDC0_DAT0>,
+				 <PINMUX_GPIO128__FUNC_MSDC0_DAT1>,
+				 <PINMUX_GPIO125__FUNC_MSDC0_DAT2>,
+				 <PINMUX_GPIO132__FUNC_AUX1_MSDC0_DAT3>,
+				 <PINMUX_GPIO126__FUNC_MSDC0_DAT4>,
+				 <PINMUX_GPIO129__FUNC_MSDC0_DAT5>,
+				 <PINMUX_GPIO127__FUNC_MSDC0_DAT6>,
+				 <PINMUX_GPIO130__FUNC_AUX1_MSDC0_DAT7>;
+			bias-pull-up = <MTK_PUPD_SET_R1R0_01>;
+			drive-strength = <4>;
+			input-enable;
+		};
+
+		pins-clk {
+			pinmux = <PINMUX_GPIO124__FUNC_AUX1_MSDC0_CLK>;
+			drive-strength = <4>;
+			bias-pull-down = <MTK_PUPD_SET_R1R0_10>;
+		};
+
+		pins-ds {
+			pinmux = <PINMUX_GPIO131__FUNC_AUX1_MSDC0_DSL>;
+			drive-strength = <4>;
+			bias-pull-down = <MTK_PUPD_SET_R1R0_10>;
+		};
+
+		pins-rst {
+			pinmux = <PINMUX_GPIO133__FUNC_AUX1_MSDC0_RSTB>;
+			drive-strength = <3>;
+			bias-pull-down = <MTK_PUPD_SET_R1R0_01>;
+		};
+	};
+};
+
+&usb2 {
+	status = "okay";
+};
+
+&u2phy {
+	status = "okay";
+};
+
+&u2port {
+	status = "okay";
+};

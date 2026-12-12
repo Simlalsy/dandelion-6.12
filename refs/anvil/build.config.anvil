@@ -1,0 +1,88 @@
+# Anvil kernel config assembly.
+#
+# gen_build_config.py emits
+#   DEFCONFIG="gki_defconfig <proj>.config <overlays>"
+# which makes build.sh run "make gki_defconfig a.config b.config c.config".
+# Kbuild re-resolves dependencies after *each* fragment, so a symbol dropped
+# while an intermediate fragment is applied cannot be restored by a later one.
+# That silently produced a different kernel from the one this device is known
+# to boot: CONFIG_LTO_CLANG/CONFIG_CFI_CLANG turned on, string options such as
+# CONFIG_MTK_LPM_MODULE_NAME and CONFIG_MTK_IMGSENSOR_PLATFORM lost their
+# "mt6765" values, and CONFIG_DEVAPC_ARCH_MULTI=m crept in -- the last of which
+# breaks modpost with 'register_devapc_vio_callback' exported twice.
+#
+# ~/bringup/mkimg.sh instead merged all four fragments in a single pass and ran
+# olddefconfig once at the end. Replaying that here reproduces the known-good
+# .config exactly (verified: zero differing lines).
+#
+# Single quotes are deliberate: build.sh runs "eval ${PRE_DEFCONFIG_CMDS}" after
+# _setup_env.sh has rewritten OUT_DIR to ${COMMON_OUT_DIR}/${KERNEL_DIR}, so the
+# expansion must be deferred to eval time rather than happening when this file
+# is sourced. cwd at that point is ${ROOT_DIR}, which is now the AOSP tree top,
+# so ${KERNEL_DIR} ("device/ozobot/anvil-kernel", set below) is the correct
+# prefix. There is no kernel/anvil-kernel symlink any more.
+
+# vermagic must match the kernel the modules are loaded by.
+#
+# CONFIG_LOCALVERSION_AUTO=y makes scripts/setlocalversion append
+# "-${BRANCH}-${KMI_GENERATION}-g<sha>" -- here "5.10.264-android12-9-g6eb3d61f7451".
+# The BSP emits a plain "5.10.264" from the same source and the same script, so
+# every module built here would be rejected by a BSP boot.img with
+# "version magic ... should be ...". setlocalversion returns the contents of
+# .scmversion verbatim and skips git entirely, so an EMPTY .scmversion yields the
+# plain version -- without touching .config, which stays byte-identical to the BSP's.
+# Created here rather than committed because build.sh runs mrproper first.
+PRE_DEFCONFIG_CMDS=': > ${KERNEL_DIR}/.scmversion; KCONFIG_CONFIG=${OUT_DIR}/.config ${KERNEL_DIR}/scripts/kconfig/merge_config.sh -m -O ${OUT_DIR} ${KERNEL_DIR}/arch/arm64/configs/gki_defconfig ${KERNEL_DIR}/arch/arm64/configs/mgk.config ${KERNEL_DIR}/arch/arm64/configs/entry_level.config ${KERNEL_DIR}/arch/arm64/configs/mt6765_device.config'
+
+# The merge above has already written ${OUT_DIR}/.config; all that remains is to
+# resolve it once, exactly as mkimg.sh did.
+DEFCONFIG=olddefconfig
+
+# CONFIG_DEBUG_INFO_BTF=y (mt6765_device.config) makes link-vmlinux.sh build and run
+# tools/bpf/resolve_btfids. That host tool needs libelf.h and -lelf. These now come
+# from libelf-dev in build/docker/base/Dockerfile, so no -I is needed -- but the
+# variable stays because the local patch to tools/bpf/resolve_btfids/Makefile
+# references it (its Makefile hard-assigns CFLAGS and never sees HOSTCFLAGS).
+# NOT named EXTRA_CFLAGS on purpose: that is a legacy per-directory kbuild variable.
+ANVIL_HOST_CFLAGS=""
+# -fuse-ld=lld is REQUIRED, not cosmetic: HERMETIC_TOOLCHAIN leaves a PATH of
+# build-tools + clang + host_tools only, with no /usr/bin, so there is no "ld" for
+# clang to default to. Without it every libbpf feature-detection probe fails at the
+# LINK step and FEATURE-DUMP.libbpf records libelf=0 zlib=0 bpf=0 -- including zlib,
+# which is not otherwise broken. That all-zero dump is the tell.
+ANVIL_HOST_LDFLAGS="-fuse-ld=lld"
+
+# HERMETIC_TOOLCHAIN=1 (build.config.common) rebuilds PATH from a short allowlist
+# (bash git perl rsync sh tar) plus this variable, prepended with
+# build-tools/path/linux-x86 and the clang bin. Two tools the BTF path needs are in
+# NEITHER: printf, which tools/build/Makefile.build and resolve_btfids' "msg"
+# function shell out to, and dd, which link-vmlinux.sh gen_btf() uses at line 253 to
+# patch the BTF object's e_type to ET_REL. Missing printf fails early with
+# "make: printf: No such file or directory"; missing dd fails much later, after BTF
+# has already been generated, with "link-vmlinux.sh: 253: dd: not found".
+# Everything else gen_btf touches is covered: sed/cat/rm/sort/tr come from
+# build-tools, and objcopy is reached through ${OBJCOPY} = llvm-objcopy in the clang
+# bin rather than as a bare "objcopy".
+# The rest of the list replaces kernel/build/build-tools, which was a symlink farm
+# into prebuilts/kernel-build-tools (not carried into this tree). Those entries were
+# relative-path WRAPPER SCRIPTS, and _setup_env.sh links tools in with
+# "ln -sf $(which $tool)" -- symlinking a wrapper breaks its baked-in path. So PATH
+# below is reset to /usr/bin:/bin for the which-loop, making these resolve to real
+# binaries from build/docker/base/Dockerfile.
+ADDITIONAL_HOST_TOOLS="printf dd make dtc depmod lz4 pahole openssl bison flex m4 swig nproc expr diff gzip xz find"
+
+# Sourced last, so these override build.config.common and the generated
+# build.config.mtk. ROOT_DIR is $PWD = the AOSP tree top, so all paths are
+# tree-top-relative.
+#
+# KERNEL_DIR and EXT_MODULES are NOT overridden here -- they are fixed at their
+# source (build.config.mtk.aarch64 and anvil_defconfig respectively), because
+# gen_build_config.py copies them out and the generated build.config uses
+# KERNEL_DIR on its own line 3, before this fragment is sourced.
+BUILDTOOLS_PREBUILT_BIN=prebuilts/build-tools/path/linux-x86
+CLANG_PREBUILT_BIN=prebuilts/clang/host/linux-x86/clang-r416183b/bin
+# /opt/pahole/bin first: the pinned v1.19 from build/docker/base/Dockerfile. The
+# distro "dwarves" package is deliberately NOT installed, so without this entry
+# "which pahole" finds nothing and _setup_env.sh degrades silently.
+# /usr/sbin is required: depmod lives there, not in /usr/bin.
+PATH=/opt/pahole/bin:/usr/bin:/bin:/usr/sbin:/sbin
