@@ -1,192 +1,147 @@
 # dandelion-6.12
 
-把 **Redmi 9A（dandelion / MediaTek MT6762G）** 的 Android 内核从 **Linux 4.19** 移植到 **Linux 6.12** 的工作区：设备树、驱动补丁、可复现构建链、打包/刷写脚本，以及每一次实验的完整记录。
+Bringing the Android kernel of **Redmi 9A (codename `dandelion`, MediaTek MT6762G)** from vendor Linux 4.19 to **AOSP ACK Linux 6.12**.
 
-> **当前状态（2026-12-12）**：移植面已完成并可复现构建；**6.12 尚未观察到成功启动**，卡点是"无法观测内核是否执行"。
-> 本文如实记录了这个结论，以及为此排除掉的所有假设（包括几个后来被证伪的判断）。
+把 **Redmi 9A（代号 `dandelion`，联发科 MT6762G）** 的 Android 内核从厂商 Linux 4.19 移植到 **AOSP ACK Linux 6.12** 的开源移植记录、可复现实验工具与贡献者交接仓库。
 
----
+**[简体中文](#简体中文) | [English](#english)**
 
-> ## ⚠️ 刷写安全红线（2026-12-19 事故后新增，必读）
+> **Safety first / 安全第一:** Never flash an experimental kernel to `recovery`, and never write a partition without a verified backup and an explicit recovery plan. Read [`docs/15-flash-safety.md`](docs/15-flash-safety.md) before any device write. The work reported here ran only on the maintainer's specific unlocked test device; it is not a generic flashing guide.
 >
-> **不要把未验证能否启动的自制内核刷进 `recovery` 分区。**
-> 一旦 `boot` 与 `recovery` 同时不可启动，`adb` / `fastboot` **全部失效**，
-> 唯一退路是 **MTK BROM（`VID_0E8D&PID_0003` COM 口）**，代价为
-> **全盘格式化 + 清数据 + bootloader 重新上锁 + 分区表恢复原厂**。
->
-> - 动 `boot` / `recovery` / `seccfg` 前，先确认 USB 线、MTK Auth Bypass Tool、SP Flash Tool + 官方固件包就位
-> - 优先用 **root + `dd` 在系统内操作**（有 adb 就有无限次重试）；写前先 `dd` 备份到 PC 并记 sha256
-> - **绝不点 `Format All + Download`**，除非明确要恢复原厂
->
-> 完整事故经过、恢复流程、命令行/工具链为什么救不了砖，以及本机 recovery 的两个坑（`recovery-from-boot` 回写、LK 不解析 BCB），
-> 见 [`docs/15-flash-safety.md`](docs/15-flash-safety.md)。
+> 绝不要把实验内核刷入 `recovery`；没有经过校验的备份和明确的救砖方案，不要写任何分区。任何设备写入前先读 [`docs/15-flash-safety.md`](docs/15-flash-safety.md)。本文中的真机结果只来自维护者这台已解锁的特定测试机，不是通用刷机教程。
 
 ---
 
-## 1. 设备
+## 简体中文
 
-| 项 | 值 |
+### 当前状态
+
+**截至 2026-12-19 23:46（UTC+8）：Linux 6.12 已在真实 MT6762G 手机上完成全部内核初始化，进入 EL0 用户态，执行我们自己编译的程序，经 `svc` 发起系统调用、写入内核日志并退出。**
+
+这证明了内核核心启动链路可用，但**不是 Android 已启动到桌面**：当前执行的是仅驻留内存的最小诊断 `init`，不是厂商 Android `init`、zygote、SurfaceFlinger 或任何 Android 框架。
+
+| 项目 | 当前结论 |
 |---|---|
-| 机型 | Redmi 9A，代号 `dandelion` |
-| SoC | MT6762G（MT6765 家族，4×Cortex-A53 + 4×A53，ARMv8.0-A） |
-| 内存 / 存储 | 6 GiB / 128 GB（`super` 6 GiB，`userdata` 108.5 GiB） |
-| 原内核 | `4.19.325-cip137-st21-Nadeko` |
-| ROM | AOSPA 17（`ro.build.type=user`，无 root、无 `su`） |
-| 分区（相关） | `boot` 64 MB · `recovery` 64 MB · `cache` 216 MB · `expdb` 20 MB · `ffu` 8 MB（全零、无人使用） |
+| 真机内核 | `6.12.97-gf9211ef4472f-dirty`，构建 `#54 SMP PREEMPT Sat Dec 19 23:26:01 CST 2026`，Ubuntu clang/LLD 18.1.3 |
+| 已完成并实测 | 全部 initcall 级别、`do_basic_setup` 返回、initramfs 解包、ELF 加载、EL0 系统调用、PID 1 退出、看门狗复位回 r48 recovery |
+| 真机 trace | 1644/1644 条全部解析；最后一条 `about_to_run_init` |
+| Android 用户态 | 尚未运行厂商 first-stage `init`，未挂载 userdata/system，未验证 Android 框架 |
+| 主要待办 | 恢复/根治被绕过的可选子系统、存储/显示等平台驱动、安全的 Android 用户态 bring-up |
 
-板级关键事实（含出处）见 [`docs/01-dandelion-board-facts.md`](docs/01-dandelion-board-facts.md)。
+真机 console 的核心证据（T45，原始 pstore 记录）：
+
+```text
+[    0.292372] Unpacking initramfs...
+[    0.908882] T45USER:0001 ENTER-EL0 pid=1 uid=0 log_fd=3 mknod_ret=0 mount_ret=0
+[    0.909819] T45USER:0002 KMSG-WRITE ret=71 syscall-svc0-userspace-ok
+[    0.910630] T45USER:0003 SELFTEST-OK no-storage-touched exiting-pid1
+[    0.911461] Kernel panic - not syncing: Attempted to kill init! exitcode=0x00000000
+```
+
+panic 栈包含 `invoke_syscall -> el0_svc_common -> do_el0_svc -> el0_svc -> el0t_64_sync_handler -> el0t_64_sync`，并记录 `Comm: init`、`PID: 1`、`Hardware name: MT6762G (DT)`。退出 PID 1 触发 panic 是自检程序的设计终点；由既有硬件看门狗复位，随后只读回收 pstore 证据。
+
+### 从“完全没有证据”到这里的关键步骤
+
+- **仪器的自我修正**：早期入口探针破坏了 ARM64 启动寄存器（尤其 `x0` 中的 FDT 指针）或未对齐访问保留区；之后改为 C 阶段对齐写、独立映射，并以持久水印区分真实记录与旧数据。
+- **T39**：首次获得 6.12 在真机执行的完整 console/trace；发现启动停在 `armv8_pmu_driver_init` 附近。
+- **T40**：将持久 initcall tracer 写入保留的 pmsg 区，记录到 1509 个已解析事件，精确定位到 `armv8_pmu_driver_init`。
+- **T41**：关闭 `CONFIG_ARM_PMU` / `CONFIG_ARM_PMUV3` 后越过 PMU，继续完成整个 device 级，定位到 `cpu_latency_qos_init`。
+- **T42**：再关闭 `CONFIG_CPU_IDLE` 后完成 late 级大部分初始化，停在 `clk_disable_unused`。
+- **T43（负结果）**：把三个标准 bring-up 参数追加在 boot v2 的 `extra_cmdline`，真机发现该机 LK 只读 512 字节主 cmdline，因此完全未生效。
+- **T44**：把 `clk_ignore_unused pd_ignore_unused regulator_ignore_unused` 重写进主 cmdline；真机完成所有 initcall、解包 initramfs 并到达根挂载，只因故意设置的 `rdinit=/nonexistent` 按预期 VFS panic。
+- **T45**：同一 `#54` 内核、同一组参数，移除了 `rdinit=/nonexistent`，把厂商 ramdisk 换成自写的 1,935 字节 gzip 极小 initramfs；真机进入 EL0，自检成功并复位。
+
+> 说明：关闭 ARM PMU、CPU_IDLE 以及跳过未用时钟/电源域/稳压器清理属于**定位与 bring-up 降级手段**，不等于已修复它们的根因。屏幕启动时偶发黑屏或浅蓝底密集竖线也是尚未解决的显示问题；所有进度判断以 pstore/trace 为准。
+
+### 最终可验证证据（T45 真机）
+
+| 证据 | 大小 | SHA-256 |
+|---|---:|---|
+| 真机 `pmsg-ramoops-0` 原始记录 | 65,524 B | `637f33143d7221725c2d6658b19c23b42239d9eaf23a284ac7ff0fbaa0c71e4d` |
+| 真机 `console-ramoops-0` 原始记录 | 26,360 B | `b941c849265254b2a72efb107006e59672d51f4cd0116d5f3b8c2035c0317083` |
+| 自检静态 AArch64 ELF | 3,504 B | `fdfa04a6e6be07aa1baaaf36724ee3993bf66fda4caedf64b7e1917a7f0b4836` |
+| 自写 gzip initramfs | 1,935 B | `980c2499a099c45abae54c8e42c33940a5f6edaf09c3f98d37acbc43af16aee7` |
+| T45 boot 测试候选 | 11,077,632 B | `ddec82f9f3cd06d4b7c9750cdc24d44854a6a3bdc9dc1c2b8afc2cd52909373d` |
+
+二进制与完整真机转储位于维护者本地 `out/`，按 [`.gitignore`](.gitignore) 不入库。关键原文、调用栈、解码统计、可复现命令与完整哈希均记录在双语技术报告；取证后 boot 已恢复原备份 `70b75d62…a80721`，recovery 与 vbmeta 未改动。
+
+### 继续阅读
+
+- **[详细双语技术报告](docs/17-bringup-report.md)**：完整原理、T32–T45 时间线、证据表、复现实验、限制、后续路线与文件清单（中文正文 + 完整 English）。
+- **[贡献者指南 CONTRIBUTING.md](CONTRIBUTING.md)**：分支/PR、证据规范、真机安全、双语文档与代码风格（中英双语）。
+- [`docs/16-t32-ladder-fdt-fix.md`](docs/16-t32-ladder-fdt-fix.md)：中文原始实验编年日志，T31–T45 的逐轮记录与原始哈希；内容最细，作为历史实验档案保留。
+- [`docs/15-flash-safety.md`](docs/15-flash-safety.md)：真实刷机事故、MTK BROM 恢复和硬性安全规则。
+- [`docs/11-current-status.md`](docs/11-current-status.md)、[`docs/14-round7-observation-solved.md`](docs/14-round7-observation-solved.md)：早期阶段状态与后来更正，阅读时注意文首时效声明。
+- [`scripts/`](scripts)、[`patches/bringup_ladder.c`](patches/bringup_ladder.c)、[`kernel/`](kernel)：仪器、配置构建、打包、解码、QEMU 回归、最小用户态程序与板级补丁。
+
+### 许可
+
+文档与脚本：MIT。移植自 vendor 树的驱动代码及内核补丁遵循其原始 GPL-2.0（`patches/bringup_ladder.c` 已带 SPDX 标记）。第三方参考材料不属于本仓库，需按其各自许可获取。
 
 ---
 
-## 2. 当前状态
+## English
 
-### 已完成并验证
+### Current status
 
-- **5 个驱动的 MT6765 支持**（移植自 vendor 7.3.8 树，适配 6.12 结构差异）：
+**As of 2026-12-19 23:46 (UTC+8), Linux 6.12 has completed all kernel initialization on a physical MT6762G phone, entered EL0 user mode, executed our own statically linked program, performed raw `svc` syscalls, wrote kernel log records, and exited.**
 
-  | 驱动 | 文件 | 落地验证 |
-  |---|---|---|
-  | watchdog | `drivers/watchdog/mtk_wdt.c` | `vmlinux` 内有 `mt6765_data` |
-  | GCE/cmdq | `drivers/mailbox/mtk-cmdq-mailbox.c` | 因 `CONFIG_MTK_CMDQ=m` 单独编 `.ko`，`gce_plat_mt6765` 符号在 |
-  | MMC | `drivers/mmc/host/mtk-sd.c` | `mt6765_compat` 在镜像内 |
-  | scpsys 电源域 | `drivers/pmdomain/mediatek/mt6765-pm-domains.h`（新增，172 行）+ `mtk-pm-domains.c` | `mt6765_scpsys_data` 在镜像内 |
-  | IOMMU/M4U | `drivers/iommu/mtk_iommu.c`（+160 行） | `mt6765_iommu_isr` 在镜像内 |
+This proves the core kernel boot path works. It does **not** mean Android has reached the launcher: the running program is a tiny memory-only diagnostic `init`, not vendor Android `init`, zygote, SurfaceFlinger, or any Android framework component.
 
-- **设备树**：`mt6765.dtsi`（新增 1614 行，覆盖 CPU/PSI/GIC/sysirq/topckgen/infracfg/apmixed/pinctrl/scpsys/watchdog/pwrap/i2c/spi/mmc/usb/thermalsys 等）+ `dandelion.dts`
-- **构建链**：`make ARCH=arm64 LLVM=1 Image.gz dtbs`，干净全量构建通过，全树 0 warning
-- **打包链**：mkbootimg（header v2 / page 2048 / base 0x40000000 / kernel 0x80000 / ramdisk 0x11b00000 / tags & dtb 0x7880000），用原厂内核+原厂 dtb 重打包实测**能进 Android**
-- **一条经过验证的"能启动"基线**：自编内核 + **官方 dtb + 官方 ramdisk + 官方 cmdline** 实测能启动（见下）
-
-### 关键对照实验结果
-
-| # | 内核 | 外围件 | 结果 |
-|---|---|---|---|
-| T0 | 原厂 4.19 | 我们的 mkbootimg 重打包 | ✅ |
-| — | 原厂 4.19 | 自定义 cmdline | ✅（证明 cmdline 通道有效） |
-| T20 | 官方 release 4.19 | 原样刷 | ✅ |
-| T19 | 自编 4.19（clang 18） | 原厂 dtb + AOSPA ramdisk | ❌ |
-| T21 | 自编 4.19（Neutron clang 24） | 原厂 dtb + AOSPA ramdisk | ❌ |
-| **T22** | **自编 4.19（Neutron clang 24）** | **官方 dtb + 官方 ramdisk + 官方 cmdline** | ✅ **能启动** |
-| T24/T25 | 自编 6.12 | 官方外围件 | ❌ |
-| T28 | 自编 6.12（USB gadget console） | 我们的 dtb + 极简 initramfs | ❌（PC 未枚举） |
-| T29 | 自编 4.19 + 同一 initramfs（对照） | 官方 dtb | ❌（同样未枚举 → **T28 结论作废**） |
-
-**T22 的意义**：同一份自编内核，只换外围件就从"不启动"变成"能启动"。这说明此前大量"内核不启动"的现象里，有相当一部分其实**不是内核的问题**。
-
-### 未完成
-
-**6.12 目前没有确凿证据说明它执行过哪怕一条指令。** 所有观测通道都试过并失败：
-
-| 通道 | 失效原因 |
+| Item | Current verified result |
 |---|---|
-| `expdb` / LK `kedump` | 只有 12 月 6 日的旧快照；6.12 缺 MTK `mrdump` 驱动，置不了异常标记，LK 不会转储 |
-| `ramoops` 内存区 `0x47c90000` | recovery 自己一启动就挂 ramoops 并启 console，覆盖证据 |
-| `pstore_blk` → `ffu` 分区 | 首次测试时内核里**根本没编 pstore**（构建命令错误），结论作废 |
-| 帧缓冲白带 / 自写 splash console | LK 交接后显示控制器不再刷新该缓冲，屏幕无变化 |
-| USB gadget 串口控制台 | 连能启动的 4.19 也不枚举 → 方案本身不成立 |
-| UART | 不能拆机，拿不到焊盘 |
+| Kernel on hardware | `6.12.97-gf9211ef4472f-dirty`, build `#54 SMP PREEMPT Sat Dec 19 23:26:01 CST 2026`, Ubuntu clang/LLD 18.1.3 |
+| Proven on hardware | Every initcall level completed; `do_basic_setup` returned; initramfs unpacked; static ELF loaded; EL0 syscalls executed; PID 1 exit produced the expected panic; hardware watchdog returned to r48 recovery |
+| Hardware trace | 1644/1644 entries resolved; final entry `about_to_run_init` |
+| Android userspace | Vendor first-stage `init` has not been executed; userdata/system have not been mounted; Android framework is untested |
+| Main open work | Root-cause/restore bypassed optional subsystems; platform drivers such as storage and display; a safely staged Android userspace bring-up |
 
-> ⚠️ 上面几项里有**三条曾被当成证据**、后来被自己推翻：expdb 通道、"pstore_blk 什么都没写"、帧缓冲白带。
-> 详见 [`docs/13-no-uart-plan.md`](docs/13-no-uart-plan.md) 的"作废"小节。引用本仓库结论时请注意这一点。
+Key hardware evidence from the T45 pstore console record:
 
----
-
-## 3. 仓库结构
-
-```
-docs/      分析记录（板级事实、驱动缺口、dts 设计、启动链、每轮实验结论）
-scripts/   构建 / 打包 / 刷写 / 分析脚本（.sh 在 WSL 内跑，.ps1 在 Windows 侧）
-patches/   三个早期日志通道尝试（splashlog.c、mtk_ram_console_early.c、mtk_kmsg_dump.c）
-kernel/    关键产物：dandelion.dts、mt6765.dtsi、mt6765-pm-domains.h、驱动补丁
-refs/      外部参考资料（anvil 的 MT6762 5.10 移植材料、Rabbit R1 的 mt6765 DTS 抽取）
-notes/     移植过程中与子代理的会话记录（原始、未整理）
+```text
+[    0.292372] Unpacking initramfs...
+[    0.908882] T45USER:0001 ENTER-EL0 pid=1 uid=0 log_fd=3 mknod_ret=0 mount_ret=0
+[    0.909819] T45USER:0002 KMSG-WRITE ret=71 syscall-svc0-userspace-ok
+[    0.910630] T45USER:0003 SELFTEST-OK no-storage-touched exiting-pid1
+[    0.911461] Kernel panic - not syncing: Attempted to kill init! exitcode=0x00000000
 ```
 
-值得先看的几篇：
+The panic backtrace includes `invoke_syscall -> el0_svc_common -> do_el0_svc -> el0_svc -> el0t_64_sync_handler -> el0t_64_sync`, with `Comm: init`, `PID: 1`, and `Hardware name: MT6762G (DT)`. Exiting PID 1 is the intended end of the self-test; the existing hardware watchdog resets the device, after which the evidence is collected read-only from pstore.
 
-| 文档 | 内容 |
-|---|---|
-| [`docs/01-dandelion-board-facts.md`](docs/01-dandelion-board-facts.md) | 板级硬件事实与出处（触摸 GPIO0、eMMC AUX1、充电 IC i2c5 0x6B…） |
-| [`docs/02-driver-gap.md`](docs/02-driver-gap.md) | 434 个 compatible 与 6.12 的逐项比对，量化移植面 |
-| [`docs/04-driver-patches.md`](docs/04-driver-patches.md) | 5 个驱动的适配细节与构建验证 |
-| [`docs/05-dandelion-dts.md`](docs/05-dandelion-dts.md) | 设备树设计依据 |
-| [`docs/10-boot-chain-facts.md`](docs/10-boot-chain-facts.md) | LK 如何改设备树、`atag,videolfb` 的小端编码、`mblock-1…14` 布局 |
-| [`docs/11-current-status.md`](docs/11-current-status.md) | 状态总纲与对照矩阵 |
-| [`docs/13-no-uart-plan.md`](docs/13-no-uart-plan.md) | 无 UART 约束下的观测方案与失效证据清单 |
+### How we got from “no evidence at all” to here
 
----
+- **Fix the instrument first.** Early entry probes clobbered ARM64 boot registers, notably the FDT pointer in `x0`, or made unaligned accesses to a reserved region. Later revisions used aligned writes from C with dedicated mappings and persistent watermarks to separate fresh records from stale RAM.
+- **T39:** First complete console and trace evidence of 6.12 executing on hardware. The boot appeared to stall around `armv8_pmu_driver_init`.
+- **T40:** Added a persistent initcall tracer in the reserved pmsg area. Hardware recorded 1509 resolved events and pinpointed `armv8_pmu_driver_init`.
+- **T41:** Disabled `CONFIG_ARM_PMU` / `CONFIG_ARM_PMUV3`, passed the PMU, completed the whole device level, and stopped at `cpu_latency_qos_init`.
+- **T42:** Also disabled `CONFIG_CPU_IDLE`. Most late initialization completed; the last event was `clk_disable_unused`.
+- **T43 (negative result):** Appended three standard bring-up options to boot v2 `extra_cmdline`. Hardware proved this LK reads only the 512-byte main cmdline, so the options never reached Linux.
+- **T44:** Rewrote the main cmdline to include `clk_ignore_unused pd_ignore_unused regulator_ignore_unused`. Hardware completed every initcall, unpacked initramfs, and reached root mounting. The intentional `rdinit=/nonexistent` then produced the expected VFS panic.
+- **T45:** Kept the same `#54` kernel and flags, removed `rdinit=/nonexistent`, and replaced the vendor ramdisk with a custom 1,935-byte gzip initramfs containing our own static program. Hardware entered EL0, emitted the self-test markers, exited, and reset.
 
-## 4. 复现
+> Important limitation: disabling ARM PMU/CPU_IDLE and skipping unused clock, power-domain, and regulator cleanup are **diagnostic and bring-up workarounds**, not root-cause fixes. Occasional black screens or a pale-blue display with dense vertical stripes at boot are also unresolved. Progress claims in this repository rely on pstore/trace evidence, never on the screen.
 
-### 构建 6.12
+### Final verifiable evidence (T45 on hardware)
 
-```bash
-# 内核树：AOSP ACK android16-6.12
-cd /path/to/ack-6.12
-# 应用 kernel/ 下的驱动补丁与 dts
-make ARCH=arm64 LLVM=1 -j$(nproc) Image.gz dtbs
-```
+| Artifact | Size | SHA-256 |
+|---|---:|---|
+| `pmsg-ramoops-0` raw capture | 65,524 B | `637f33143d7221725c2d6658b19c23b42239d9eaf23a284ac7ff0fbaa0c71e4d` |
+| `console-ramoops-0` raw capture | 26,360 B | `b941c849265254b2a72efb107006e59672d51f4cd0116d5f3b8c2035c0317083` |
+| Static AArch64 self-test ELF | 3,504 B | `fdfa04a6e6be07aa1baaaf36724ee3993bf66fda4caedf64b7e1917a7f0b4836` |
+| Custom gzip initramfs | 1,935 B | `980c2499a099c45abae54c8e42c33940a5f6edaf09c3f98d37acbc43af16aee7` |
+| T45 test boot image | 11,077,632 B | `ddec82f9f3cd06d4b7c9750cdc24d44854a6a3bdc9dc1c2b8afc2cd52909373d` |
 
-> **坑**：`Image.gz` **不在 `make Image` 的依赖链里**。必须显式 `make Image.gz`，
-> 否则拷出去的是上一次的旧内核（这个坑直接导致过一轮错误结论）。
+Binaries and full hardware captures live under the maintainer's local `out/` and are intentionally ignored by [`.gitignore`](.gitignore). Exact log excerpts, call trace, decoded statistics, reproduction commands, and full hashes are committed in the bilingual technical report. After evidence collection, `boot` was restored to the original backup `70b75d62…a80721`; `recovery` and `vbmeta` were not modified.
 
-### 打包
+### Read next
 
-```powershell
-.\scripts\make-bootimg.ps1 `
-  -Kernel  <Image.gz> `
-  -Dtb     <dtb> `
-  -Ramdisk <ramdisk.gz> `
-  -Out     <boot.img> `
-  -Cmdline 'androidboot.hardware=mt6765 loglevel=8'
-```
+- **[Detailed bilingual technical report](docs/17-bringup-report.md)**: mechanism, T32–T45 timeline, evidence tables, reproduction, limitations, roadmap, and file inventory, in Chinese followed by complete English.
+- **[Contributor guide](CONTRIBUTING.md)**: branching/PR workflow, evidence standards, hardware safety, bilingual documentation, and style.
+- [`docs/16-t32-ladder-fdt-fix.md`](docs/16-t32-ladder-fdt-fix.md): original Chinese laboratory notebook for T31–T45 with the most granular chronological record and hashes.
+- [`docs/15-flash-safety.md`](docs/15-flash-safety.md): a real flashing incident, MTK BROM recovery, and mandatory safety rules.
+- [`docs/11-current-status.md`](docs/11-current-status.md), [`docs/14-round7-observation-solved.md`](docs/14-round7-observation-solved.md): earlier status notes and later corrections; always honor the freshness banner at the top.
+- [`scripts/`](scripts), [`patches/bringup_ladder.c`](patches/bringup_ladder.c), [`kernel/`](kernel): instrumentation, config/build helpers, packaging, decoding, QEMU regression, minimal userspace program, and board patches.
 
-### 刷写
+### License
 
-Android 侧是 `user` 版、无 root，**只能走 recovery**：
-
-```bash
-adb push boot.img /cache/boot.img
-adb shell 'dd if=/cache/boot.img of=/dev/block/by-name/boot bs=4096'
-adb shell 'sync'
-adb reboot
-```
-
----
-
-## 5. 用过的工具链
-
-- **Neutron clang 24**（官方 release 内核就是用它的）：`antman -S` 安装到 `/root/tc/neutron`
-- 4.19 树**不支持 `LLVM=1`**（那是 5.x 才有的），必须用
-  `CC=clang CROSS_COMPILE=aarch64-linux-gnu- LD=ld.lld AR=llvm-ar ...`
-- 混用 LLVM 版本会炸：`Invalid attribute group entry (Producer: 'LLVM24.0.0git' Reader: 'LLVM 18.1.3')`
-  → 先 `export PATH=/root/tc/neutron/bin:$PATH`，再全部用裸命令名
-
----
-
-## 6. 下一步
-
-1. **先解决观测**。没有 UART 的情况下，最可行的是用**指示灯闪码**表示进度：
-   充电 IC `bq2560x` 在 i2c5 `0x6B`，6.12 有现成驱动，只要 i2c + 一个节点就能 probe，
-   肉眼可见且不依赖内核自身健康状态。
-2. 确认内核能跑到 `init` 之后，按 `head.S → 早期页表 → start_kernel` 顺序排查。
-3. 参考 anvil（MT6762 在 5.10 GKI 上跑 Android 的先例）的 dts 与 config 差异。
-4. 之后才是显示（MT6765 的 DSI 在 `0x14014000`，mainline `mediatek` DRM 不支持 MT6765，
-   需要自己加 SoC 支持与面板驱动 `nt36525b_vdo_hdp_boe_xinli`）。
-
----
-
-## 7. 参考
-
-- [blossom-4.19-universal](https://github.com/plmzaq2112/blossom-4.19-universal) — 本设备的 4.19 主线化内核（含 `dandelion.dts`）
-- [dandelion-4.19-purity](https://github.com/plmzaq2112/dandelion-4.19-purity) — 纯净版
-- AOSP ACK `android16-6.12` — 6.12 基线
-
-> 该仓库的 README 明确警告：**不要把新编的 `mt6765.dtb` 打进 boot.img**，会让 LK 崩；
-> 发布一律使用固定的 `1020boot.dtb`（126,985 字节）。
-
----
-
-## 许可
-
-文档与脚本：MIT。移植自 vendor 树的驱动代码遵循其原始 GPL-2.0 许可。
+Documentation and scripts are MIT-licensed. Driver code adapted from vendor trees and kernel patches retain their original GPL-2.0 terms (`patches/bringup_ladder.c` carries an SPDX identifier). Third-party reference material is not redistributed here and must be obtained under its own license.

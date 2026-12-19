@@ -1,5 +1,13 @@
 # 6.12 移植：当前状态（2026-12-12 晚，第 3 轮）
 
+> **最新状态（2026-12-19 23:46 UTC+8，优先于本文全部旧记录）：** **Linux 6.12.97 `#54` 已在真实 MT6762G 上完成全部 initcall，解包自定义 initramfs 并进入 EL0 执行静态自检程序。** T45 真机 console 出现三条 `T45USER` 标记、成功写入 `/dev/kmsg` 的返回值以及 `el0t_64_sync → invoke_syscall → do_exit` panic 栈；持久 trace 1644/1644 条全部解析，最后到 `about_to_run_init`。这是内核核心＋最小自有用户态里程碑，**不是 Android 框架/桌面已经启动**；ARM_PMU、CPU_IDLE 与未用时钟/电源域/稳压器清理仍是 bring-up 绕过，存储/显示/Android 用户态待做。完整双语总览见 [`README.md`](../README.md)、[`17-bringup-report.md`](17-bringup-report.md)，逐轮原始记录见 [`16-t32-ladder-fdt-fix.md`](16-t32-ladder-fdt-fix.md) 第 20–25 节。取证后手机 boot 已恢复原备份 `70b75d62…a80721`，recovery/vbmeta 未变；任何新的 boot 写入都需用户明确确认。
+>
+> **历史状态（2026-12-19 22:24，已被 T44/T45 真机结果超越）：** T39 当时仅在 QEMU 验证；随后 T39–T44 真机逐步定位并越过 ARM PMU、CPU_IDLE、late cleanup，最终由 T45 证明 EL0。下方“6.12 真机启动状态仍未确定”等均为早期里程碑的历史记录，不是当前状态。
+
+> **状态更正（2026-12-19 18:00，优先于下方旧状态）**
+>
+> 手机后来重新上线时处于 **Skyward r48 定制 recovery**（实测分区 SHA-256 匹配 `E:\9a\work\skyward-dandelion-recovery-r48.img`，属性 `ro.skyward.builder=Simlalsy` 等）；用户明确当前是非原厂内核、非原厂系统、非原厂 recovery。uname／MIUI 版本字段只是兼容标识。recovery shell 有 root，不等于 Android 系统已 root，也不能由 `/data/adb` 为空反推。详见 [`16-t32-ladder-fdt-fix.md`](16-t32-ladder-fdt-fix.md)。以下两段“已恢复官方／现在装 Magisk 且进不去 recovery”等为较早阶段记录，不是当前状态。
+>
 > **2026-12-19 补注（重要，优先于本文旧结论）**
 >
 > 本文写于"系统无 root、只能靠 recovery 刷机"的阶段。该前提已改变：

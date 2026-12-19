@@ -1,5 +1,9 @@
 # 第 7 轮：观测通道打通（决定性突破）
 
+> **2026-12-19 复核**：C1 的 4.19 panic→ramoops→expdb 对照仍然成立；但文末作为后续解法的 T31 进度梯把 `x0..x3` 启动参数改坏，不能用来判断 6.12 执行到哪一级。修正版 T32 的构建与取证见 [`16-t32-ladder-fdt-fix.md`](16-t32-ladder-fdt-fix.md)。本文“设备当前状态”与“本轮解法”是当时历史记录。
+>
+> **最终进展（2026-12-19 23:46 UTC+8）：** 观测问题已经解决并超越目标：T39 首次真机留下记录，T40 持久 initcall trace 精确定位 ARM PMU，T41/T42 逐项排除 PMU/CPU_IDLE，T44 用主 cmdline 的 ignore-unused 参数完成全部内核初始化，T45 真机进入 EL0 并成功执行自写静态 init、输出 `T45USER` 三标记后按设计 PID 1 panic/复位。当前结论、证据与限制见双语 [`17-bringup-report.md`](17-bringup-report.md) 和 [`README.md`](../README.md)；本文仅保留为无 UART 时代的观察方法档案。
+
 日期：2026-12-14 晚。**前五轮"看不到内核输出"的僵局已解除。**
 
 ## 一句话结论
