@@ -1,5 +1,18 @@
 # 6.12 移植：当前状态（2026-12-12 晚，第 3 轮）
 
+> **2026-12-19 补注（重要，优先于本文旧结论）**
+>
+> 本文写于"系统无 root、只能靠 recovery 刷机"的阶段。该前提已改变：
+>
+> - 2026-12-16～19 期间发生一次**刷 recovery 导致双路不可启动**的事故，最终只能走 **MTK BROM + SP Flash Tool 全盘格式化**救回，
+>   代价是清数据、bootloader 重新上锁、分区表恢复原厂。**先读 [`15-flash-safety.md`](15-flash-safety.md)。**
+> - 设备现已重新解锁并装了 **Magisk 31.1**，系统内有 root：`su -c dd of=/dev/block/by-name/boot` 可直接写 `boot`，
+>   不再需要"只能走 recovery"。
+> - 反过来，本机 **recovery 目前进不去**：LK 不解析 BCB（`fastboot reboot recovery` / `reboot recovery` / 写 `para` 均无效），
+>   且正常开机有 `recovery-from-boot` 回写机制，详见 15 号文档第 6 节。
+>
+> 因此本文中"刷机只能走 recovery"一句**已作废**；当前推荐路径是 `root + dd`。
+
 ## 设备状态
 
 已恢复官方 release 镜像，Android 正常运行（`sys.boot_completed=1`）。

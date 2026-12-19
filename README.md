@@ -7,6 +7,22 @@
 
 ---
 
+> ## ⚠️ 刷写安全红线（2026-12-19 事故后新增，必读）
+>
+> **不要把未验证能否启动的自制内核刷进 `recovery` 分区。**
+> 一旦 `boot` 与 `recovery` 同时不可启动，`adb` / `fastboot` **全部失效**，
+> 唯一退路是 **MTK BROM（`VID_0E8D&PID_0003` COM 口）**，代价为
+> **全盘格式化 + 清数据 + bootloader 重新上锁 + 分区表恢复原厂**。
+>
+> - 动 `boot` / `recovery` / `seccfg` 前，先确认 USB 线、MTK Auth Bypass Tool、SP Flash Tool + 官方固件包就位
+> - 优先用 **root + `dd` 在系统内操作**（有 adb 就有无限次重试）；写前先 `dd` 备份到 PC 并记 sha256
+> - **绝不点 `Format All + Download`**，除非明确要恢复原厂
+>
+> 完整事故经过、恢复流程、命令行/工具链为什么救不了砖，以及本机 recovery 的两个坑（`recovery-from-boot` 回写、LK 不解析 BCB），
+> 见 [`docs/15-flash-safety.md`](docs/15-flash-safety.md)。
+
+---
+
 ## 1. 设备
 
 | 项 | 值 |
