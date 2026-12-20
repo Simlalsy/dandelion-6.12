@@ -1,0 +1,154 @@
+--- a/drivers/tee/teei/300/tz_driver/sysfs.c
++++ b/drivers/tee/teei/300/tz_driver/sysfs.c
+@@ -142,7 +142,7 @@
+ 
+ static inline void uuid_to_str(struct TEEC_UUID *uuid, char *buf)
+ {
+-	snprintf(buf, UUID_STRING_LENGTH,
++	snprintf(buf, UUID_STRING_LENGTH + 1,
+ 			"%08x%04x%04x%02x%02x%02x%02x%02x%02x%02x%02x",
+ 			uuid->timeLow, uuid->timeMid,
+ 			uuid->timeHiAndVersion,
+@@ -214,6 +214,7 @@
+ 	struct ut_drv_param driver_param;
+ 	unsigned int res;
+ 
++	memset(&driver_param, 0, sizeof(driver_param));
+ 	driver_param.cmd_id = UT_DRV_GET_DRIVER_ID;
+ 
+ 	prepare_params(&op, (void *)&driver_param,
+@@ -222,11 +223,8 @@
+ 	res = TEEC_InvokeCommand(&ut_drv->session,
+ 					driver_param.cmd_id, &op, NULL);
+ 	if (res != TEEC_SUCCESS) {
+-		int ret = get_result(&op);
+-
+-		IMSG_ERROR("failed to get id by UUID %08x res 0x%x ret 0x%x\n",
+-				ut_drv->uuid.timeLow, res, ret);
+-		return ret;
++		IMSG_ERROR("driver ID query failed: 0x%x\n", res);
++		return -EIO;
+ 	}
+ 
+ 	ut_drv->driver_id = get_result(&op);
+@@ -442,15 +440,19 @@
+ 				struct device_attribute *attr, char *buf)
+ {
+ 	struct ut_drv_entry *entry;
+-	char uuid_str[UUID_STRING_LENGTH] = {0};
+-	char *s = buf;
+-
++	char uuid_str[UUID_STRING_LENGTH + 1];
++	int len = 0;
++
++	mutex_lock(&drv_load_mutex);
+ 	list_for_each_entry(entry, &ut_drv_list, list) {
++		if (len + UUID_STRING_LENGTH + 1 >= PAGE_SIZE)
++			break;
+ 		uuid_to_str(&entry->uuid, uuid_str);
+-		s += sprintf(s, "%s\n", uuid_str);
+-	}
+-
+-	return (ssize_t)(s - buf);
++		len += sysfs_emit_at(buf, len, "%s\n", uuid_str);
++	}
++	mutex_unlock(&drv_load_mutex);
++
++	return len;
+ }
+ static DEVICE_ATTR_RO(list_ut_drv);
+ 
+--- a/drivers/tee/teei/300/tz_driver/teei_client_main.c
++++ b/drivers/tee/teei/300/tz_driver/teei_client_main.c
+@@ -181,6 +181,7 @@
+ 
+ 
+ static unsigned int teei_flags;
++static atomic_t teei_init_started = ATOMIC_INIT(0);
+ static dev_t teei_config_device_no;
+ static struct cdev teei_config_cdev;
+ static struct class *config_driver_class;
+@@ -322,7 +323,7 @@
+ 
+ 	current_cpu_id = switch_to_cpu_id;
+ 
+-	IMSG_PRINTK("change cpu id from %d(0x%lx) to %d(0x%lx)\n",
++	IMSG_PRINTK("change cpu id from %d(0x%x) to %d(0x%x)\n",
+ 			cpu, teei_cpu_id[cpu],
+ 			switch_to_cpu_id, teei_cpu_id[switch_to_cpu_id]);
+ 
+@@ -653,7 +654,7 @@
+ 
+ int is_teei_ready(void)
+ {
+-	return teei_flags;
++	return READ_ONCE(teei_flags);
+ }
+ EXPORT_SYMBOL(is_teei_ready);
+ 
+@@ -679,9 +680,9 @@
+ 	switch (cmd) {
+ 
+ 	case TEEI_CONFIG_IOCTL_INIT_TEEI:
+-		if (teei_flags != 1) {
++		if (!READ_ONCE(teei_flags)) {
+ 			long res;
+-			int i;
++			unsigned int i, failed = 0;
+ 
+ 			res = copy_from_user(&param, (void *)arg,
+ 					sizeof(struct init_param));
+@@ -691,27 +692,39 @@
+ 				goto err;
+ 			}
+ 
++			if (param.uuid_count > MAX_DRV_UUIDS)
++				return -EINVAL;
++			for (i = 0; i < param.uuid_count; i++) {
++				const char *id = param.uuids[i];
++
++				if (id[UUID_LEN] ||
++				    strspn(id, "0123456789abcdefABCDEF") != UUID_LEN)
++					return -EINVAL;
++			}
++
++			/* A failed boot can leave firmware-owned buffers live until reset. */
++			if (atomic_cmpxchg(&teei_init_started, 0, 1))
++				return -EBUSY;
+ 			retVal = init_teei_framework();
+-
+-			TEEI_BOOT_FOOTPRINT(
+-				teei_boot_error_to_string(retVal));
+-
+-			teei_flags = 1;
++			TEEI_BOOT_FOOTPRINT(teei_boot_error_to_string(retVal));
++			if (retVal != TEEI_BOOT_OK)
++				return retVal;
++			WRITE_ONCE(teei_flags, 1);
+ 
+ 			TEEI_BOOT_FOOTPRINT("TEEI start to load driver TAs");
+-			if (param.uuid_count > MAX_DRV_UUIDS) {
+-				IMSG_ERROR("TEEI uuid_count is invalid(%u)!\n",
+-					(unsigned int)(param.uuid_count));
+-				return -EINVAL;
+-			}
+-
+ 			teei_ta_flags = param.flag;
+ 			for (i = 0; i < param.uuid_count; i++) {
+-				if ((teei_ta_flags >> i) & (0x01))
+-					tz_load_ta_by_str(param.uuids[i]);
++				int rc;
++
++				if (teei_ta_flags & BIT(i))
++					rc = tz_load_ta_by_str(param.uuids[i]);
+ 				else
+-					tz_load_drv_by_str(param.uuids[i]);
++					rc = tz_load_drv_by_str(param.uuids[i]);
++				if (rc)
++					failed++;
+ 			}
++			IMSG_PRINTK("TEEI load requests=%u failed=%u\n",
++				    param.uuid_count, failed);
+ 
+ 			param.flag = teei_flags;
+ 
