@@ -8,16 +8,16 @@
 
 ## 当前状态
 
-> **T58 真机通过（2026-12-20）：** Linux 6.12 已从真实 `super` 依次只读挂载并成功卸载 `system`、`vendor`、`product`、`system_ext`、`odm` 五个 Android 逻辑分区，确认 `system/bin/init` 的 AArch64 ELF64 文件头符合预期，并读到 `init.rc` 的首字节。详见 **[T58 真机结果](docs/29-t58-hardware-result.md)**。
+> **T59 真机探针通过（2026-12-20）：** 在 T56/T58 已验证的 Linux 6.12 基础上启用基础内核能力，新构建的 `#69` 内核在真机确认 **Binder/binderfs 可用、SELinux 默认活动且处于初始 permissive、内建 Device Mapper 控制接口存在**，并以与 T58 相同的受控退出策略留证。详见 **[T59 离线设计与真机结果](docs/30-t59-android-foundations.md)**。
 >
-> **这是只读诊断的里程碑，不是 Android 已启动。** Android `init`、zygote 与 UI 均未运行。
+> **这是 Android 用户态所需基础内核能力的探针 PASS，不是 Android 已启动。** Android `init`、zygote 与 UI 均未运行；未加载 Android SELinux 策略或启用 enforce，未创建 dm-verity 映射或验证 AVB 哈希树，未做 FBE 加密或写外置存储。
 
 | 项目 | 现状（2026-12-20） |
 |---|---|
-| 最新真机进展 | T58：五个真实 Android 分区只读挂载并卸载，诊断 PID 1 留证后有界退出 |
-| 真机内核 | ACK `android16-6.12`，`6.12.97-gf9211ef4472f-dirty`；T58 沿用 T56 的 `#68` 内核与 T57 的检查代码 |
-| 设备状态 | 已恢复并核验原厂 `boot`，停留 recovery；`recovery`、`vbmeta` 与 `super` 头部摘要符合基线 |
-| 下一步 | 分析 Android first-stage `init` 的根文件系统准备；验证 SELinux、Binder、device-mapper；继续显示与 Android 用户态 bring-up |
+| 最新真机进展 | T59：`#69` 真机验证 Binder/binderfs、SELinux 初始 permissive 与 Device Mapper 控制节点；受控留证后已还原并核验原厂 `boot`，保护分区摘要符合基线 |
+| 真机内核 | ACK `android16-6.12`，`6.12.97-gf9211ef4472f-dirty`；最新为 T59 的 `#69`，T56/T58 为 `#68` |
+| 设备状态 | 已还原并核验原厂 `boot`，停留 recovery；`recovery`、`vbmeta` 与 `super` 头部摘要符合原厂基线 |
+| 下一步 | 在探针边界之外继续研究 Android first-stage `init` 的根文件系统与 SELinux 策略加载、实际 dm-verity/AVB 验证，以及显示和 Android 用户态 bring-up；后续真机测试需另行授权 |
 
 ### 已验证能力与未完成项
 
@@ -27,16 +27,33 @@
 |---|---|---|
 | 内核与用户态入口 | T45：全部 initcall 完成，initramfs 解包，静态 ELF 在 EL0 执行 `svc` 系统调用并退出。 | 厂商 Android first-stage `init`、zygote、SurfaceFlinger/UI 和 Android framework 均未运行。 |
 | 平台驱动 | pwrap 与 PMIC regulator（T50b/T51）、SWIOTLB 与 eMMC（T52）、四个时钟提供者（T54）、SCPSYS 与 SMI/LARB/M4U（T56）。 | 显示仍无可用 DRM/背光控制；T56 运行时关断显示域与用户观察到的“黑屏但背光仍亮”之间只是合理假设，未经显示测量证实。 |
-| Android 存储 | T57/T58 共用检查代码；T58 在真机只读读取五个真实 ext4 分区，T57/T58 两组四类 QEMU 回归均通过。 | 尚未用这些分区完成完整根文件系统或 Android 启动；AVB、dm-verity、SELinux、Binder、device-mapper 未验证。T57 常驻模式与 35 秒存活仍无直接真机证据。 |
+| Android 存储 | T57/T58 共用检查代码；T58 在真机只读读取五个真实 ext4 分区，T59 复验仍全部只读挂载并卸载成功。T57/T58 两组四类 QEMU 回归均通过。 | 尚未用这些分区完成完整根文件系统或 Android 启动；AVB 哈希树验证、dm-verity 实际映射、FBE 加密与 Android 策略下的强制访问控制未证实。T57 常驻模式与 35 秒存活仍无直接真机证据。 |
+| Android 所需内核基础能力 | T59：新 `#69` 在真机执行。binderfs 挂载后 `statx` 确认 `binder-control`、`binder`、`hwbinder`、`vndbinder` 四个节点；selinuxfs 的 `enforce` 读到 `0`，与 LSM 初始化日志共同确认初始 permissive；Device Mapper ioctl 已初始化，`/dev/mapper/control` 存在。启动日志另报告 `.fscrypt` 与 `fscrypt-provisioning` 密钥类型注册。 | 仅内核能力探针：未运行 Android `init`、zygote、UI 或 Binder 服务；未加载 Android SELinux 策略或验证 enforce；未发 DM ioctl、未创建映射或验证 dm-verity/AVB；`dm_verity_init` 只有离线链接符号证据；未做 FBE 加密、fs-verity 文件验证或外置存储写入。 |
 
 ## 硬件与版本基线
 
 | 项目 | 基线 |
 |---|---|
 | 设备 | Redmi 9A（`dandelion`），MediaTek MT6762G，arm64；真机结果仅来自维护者这台特定的已解锁测试机 |
-| 内核 | 厂商 Linux 4.19 → AOSP ACK `android16-6.12`；最新真机内核 `6.12.97-gf9211ef4472f-dirty`，构建 `#68` |
+| 内核 | 厂商 Linux 4.19 → AOSP ACK `android16-6.12`；最新真机内核 `6.12.97-gf9211ef4472f-dirty`，T59 构建 `#69`（T56/T58 为 `#68`） |
 | 用户态探针 | `scripts/user-storage-init.c` 编译为静态 AArch64 ELF，装入自写最小 initramfs；诊断 PID 1 不是 Android `init`，工具链为 Ubuntu clang/LLD 18.1.3 |
 | 存储布局 | 非 A/B；只使用 slot 0 的 4.5 GiB `super`，主备元数据一致，五个目标分区均为单段 ext4；slot 1 内容不同，探针不使用 |
+
+## T59：Android 用户态所需基础内核能力的真机探针通过
+
+T59 在 T56/T58 `#68` 的已验证成果上启用基础内核能力，以新构建 `#69` 在真机执行，并用与 T58 相同的受控退出策略留下活动控制台证据。**这是内核基础能力的探针 PASS，不是 Android 已启动。** 完整配置、离线回归、脱敏时间线与恢复记录见 **[T59 离线设计与真机结果](docs/30-t59-android-foundations.md)**。
+
+| 真机探针 | 脱敏结果 | 证实范围与边界 |
+|---|---|---|
+| Binder / binderfs | `T57: FOUNDATION binderfs=1 control=1 binder=1 hwbinder=1 vndbinder=1` | 内核 Binder 已初始化；binderfs 挂载成功，`binder-control`、`binder`、`hwbinder`、`vndbinder` 四个默认节点经 `statx` 确认存在并卸载。未运行 Android Binder 服务或事务。 |
+| SELinux | `T57: FOUNDATION selinuxfs=1 enforce=0`；内核日志含 `LSM: initializing lsm=capability,selinux` 与 `SELinux: Initializing.` | SELinux 已编入、初始化并默认活动；只读 `enforce` 首字节得到 `0`，证明处于初始 permissive。未加载 Android SELinux 策略，未验证 enforce。 |
+| Device Mapper | `T57: FOUNDATION dm_control=1`；内核日志报告 `device-mapper: ioctl: 4.48.0-ioctl` 已初始化 | 内建 DM 已初始化，`/dev/mapper/control` 存在（仅 `statx`）。未发 DM ioctl、未创建映射；dm-verity 仅离线符号证据，未验证 AVB 哈希树。 |
+
+**证据要点**
+
+- **新内核、新探针**：LK 记录内核长度 `0x00aaf11d`（即 `#69` 的 11,202,845 B gzip）与 ramdisk `4,939` B（T58 为 4,242 B）；控制台 banner 为 `#69 … Sun Dec 20 13:29:31 CST 2026`，并出现旧 T58 不会输出的三条 `FOUNDATION` 行。
+- **真机执行与受控退出**：共用存储检查仍输出 `DONE mounted=5 init=1`，五个真实分区只读挂载并卸载成功。随后三条探针标记全部命中，`HOLD pid=1` 后约 2 秒，诊断 PID 1 按设计退出并触发预期 panic；原始日志与二进制不公开。
+- **只证内核基础能力**：探针仅挂载/读取内存伪文件系统并检查控制节点，不写块设备、不执行原厂 `init`。启动日志另报告 `.fscrypt` 与 `fscrypt-provisioning` 密钥类型注册，但未做 FBE 加密、fs-verity 文件验证或外置存储写入。Android `init`、zygote 与 UI 均未运行；除预期退出 panic 外，未观察到新的 T59 错误。受控退出后由用户现场恢复，最终 `boot`、`recovery`、`vbmeta` 全分区及 `super` 头部摘要均回到原厂基线，停在原厂 recovery。
 
 ## T58：真机只读挂载五个 Android 分区
 
@@ -78,18 +95,20 @@ T57 的常驻探针已通过布局校验、静态验收和四组 QEMU 回归。�
 | T56 | `#68` 只补三处 DTB 引用；真机输出 `scpsys provider added`，SMI common、四个 LARB、四个时钟与 M4U 全部绑定，`devices_deferred` 为 0 行，643 条诊断记录。诊断 PID 1 随后按设计退出并触发 panic，由用户手动恢复；无自动回滚证据。 | [离线候选](docs/25-t56-scpsys-infracfg-candidate.md) · [T56 真机结果](docs/26-t56-hardware-result.md) |
 | T57 | 只读存储探针离线验收通过；唯一授权真机尝试取回的控制台与 T56 逐字节相同，无 T57 标记，驻留执行未证实。 | [T57 真机尝试](docs/27-t57-hardware-attempt.md) |
 | T58 | 强制取证变体在真机验证共用检查代码：五个真实 Android 分区只读挂载并卸载，留证后有界退出；原厂 boot 已恢复并核验。 | [取证变体](docs/28-t58-evidence-capture.md) · [T58 真机结果](docs/29-t58-hardware-result.md) |
+| T59 | 在 `#68` 基础上启用基础内核能力；新 `#69` 真机验证 Binder/binderfs、SELinux 初始 permissive 与 Device Mapper 控制接口，受控留证后还原原厂 `boot` 并核验保护分区摘要。是内核探针通过，不是 Android 已启动。 | [离线设计与真机结果](docs/30-t59-android-foundations.md) |
 
 ## 工具与复现
 
-- **[`scripts/user-storage-init.c`](scripts/user-storage-init.c)**：静态诊断 PID 1，复核板型、容量、元数据与 ext4 超级块，为五个分区建立只读、限长、自动释放的 loop 映射，读取限定文件后卸载。默认仍为 T57 常驻路径；定义 `T58_CAPTURE_EXIT` 才启用留证退出。
+- **[`scripts/user-storage-init.c`](scripts/user-storage-init.c)**：静态诊断 PID 1，复核板型、容量、元数据与 ext4 超级块，为五个分区建立只读、限长、自动释放的 loop 映射，读取限定文件后卸载。默认仍为 T57 常驻路径；`T58_CAPTURE_EXIT` 独立控制留证退出，另加 `T59_ANDROID_FOUNDATIONS` 才在 `DONE` 后、`HOLD` 前执行 binderfs、selinuxfs 与 DM 控制节点的伪文件系统探针。
 - **[`scripts/t57_layout.py`](scripts/t57_layout.py)**：核验 `super` 的 LP 10.0 布局、校验和、分区名、只读属性与边界；实机快照通过，15 个异常输入被拒绝。
-- **[`scripts/t57-console.py`](scripts/t57-console.py)**：从 `expdb` 只读提取 6.12 活动控制台。`--capture-exit` 严格检查 T58 的挂载/卸载、ELF、退出标记与唯一预期 panic，缺少 EXIT 或混入其他 panic 时拒绝。
-- **[`scripts/qemu-t57.py`](scripts/qemu-t57.py)**：使用临时 QEMU 镜像和合成 ext4，不触碰真机。`clean`、损坏主备元数据、需日志恢复的 ext4、缺盘四组中，正常组完成五次只读挂载与卸载，三个拒绝组零挂载并仍有界退出；T57 默认驻留四组和 T58 取证变体四组均通过。
+- **[`scripts/t57-console.py`](scripts/t57-console.py)**：从 `expdb` 只读提取 6.12 活动控制台。`--capture-exit` 严格检查挂载/卸载、ELF、退出标记与唯一预期 panic；再加 `--android-foundations` 还要求三条 T59 成功标记，缺失时拒绝。
+- **[`scripts/qemu-t57.py`](scripts/qemu-t57.py)**：使用临时 QEMU 镜像和合成 ext4，不触碰真机。T57 默认驻留四组、T58 取证四组及 T59 `--capture-exit --android-foundations` 四组（`clean` 加三类拒绝用例）均通过。
+- **[`scripts/verify-boot-ramdisk.py`](scripts/verify-boot-ramdisk.py)**：通用 boot v2 候选验证器，对同内核中间模板、候选与 gzip 载荷核对内核、ramdisk、加载地址、命令行、v2 ID 与尾部；T59 实际 11 项全部 PASS。
 
-按 [T58 取证变体记录](docs/28-t58-evidence-capture.md) 在本地准备私有构建产物后，可离线复现取证分支：
+按 [T59 离线设计与真机结果](docs/30-t59-android-foundations.md) 在本地准备私有构建产物后，可离线复现新增基础能力探针：
 
 ```sh
-python3 -B scripts/qemu-t57.py --capture-exit out/boot-t58-system-ro-capture.img out/t57-lp-head.bin
+python3 -B scripts/qemu-t57.py --capture-exit --android-foundations out/boot-t59-android-foundations.img out/t57-lp-head.bin
 ```
 
 更多入口见 [`scripts/`](scripts)、[`patches/`](patches) 与 [`kernel/`](kernel)；T31–T45 的构建与真机取证方法见[早期技术报告](docs/17-bringup-report.md)。原始日志、私有快照与二进制不入库，保留在本地被 [`.gitignore`](.gitignore) 忽略的 `out/`。
@@ -100,18 +119,18 @@ python3 -B scripts/qemu-t57.py --capture-exit out/boot-t58-system-ro-capture.img
 
 - 任何写机前先读 **[刷写安全记录](docs/15-flash-safety.md)**。绝不要把实验内核刷入 `recovery`；没有经验证的完整备份和明确的现场恢复方案，不要写任何分区。
 - 每次真机测试都需要单独、明确的授权并由用户在场配合手动恢复；历史授权只覆盖当次的特定 `boot` 候选。看门狗可能在 panic 后反复启动仍留在 `boot` 中的候选，本项目没有自动回滚或稳定自动恢复保证。
-- 取得证据后立即还原原厂 `boot`，并重新核对 `boot`、`recovery`、`vbmeta` 等保护分区摘要。T58 结束后的“原厂 boot + recovery”是已恢复状态，不代表可以跳过下一次的备份、授权与现场恢复步骤。
+- 取得证据后立即还原原厂 `boot`，并重新核对 `boot`、`recovery`、`vbmeta` 等保护分区摘要。T59 结束后的“原厂 boot + recovery”是已恢复状态，不代表可以跳过下一次的备份、授权与现场恢复步骤；本轮主动退出后的 panic 也不是自动回滚证据。
 
 ## 文档地图与贡献
 
 | 主题 | 入口 |
 |---|---|
-| 最新真机结果 | [T58 真机结果](docs/29-t58-hardware-result.md) · [T58 取证变体与离线验收](docs/28-t58-evidence-capture.md) · [T57 真机尝试](docs/27-t57-hardware-attempt.md) |
+| 最新真机结果 | [T59 离线设计与真机结果](docs/30-t59-android-foundations.md) · [T58 真机结果](docs/29-t58-hardware-result.md) · [T58 取证变体与离线验收](docs/28-t58-evidence-capture.md) · [T57 真机尝试](docs/27-t57-hardware-attempt.md) |
 | 驱动 bring-up（T46–T56） | [T56 真机结果](docs/26-t56-hardware-result.md) · [T55 真机结果](docs/24-t55-hardware-result.md) · [T54 真机结果](docs/22-t54-hardware-result.md) · [T52 真机结果](docs/21-t52-hardware-result.md) · [T46–T52 总记录](docs/18-runtime-fdt-t47.md) |
 | 离线设计、候选与交接 | [T56 候选](docs/25-t56-scpsys-infracfg-candidate.md) · [T55 候选](docs/23-t55-scpsys-probe-candidate.md) · [T52–T54 离线日志](docs/19-offline-progress.md) · [测试顺序与交接](docs/20-offline-handoff.md) |
 | 早期内核与 EL0 | [T31–T45 双语技术报告](docs/17-bringup-report.md) · [原始实验编年](docs/16-t32-ladder-fdt-fix.md) · [T45 自检程序](scripts/user-selftest-init.c) · [早期 QEMU 回归](scripts/qemu-t39.py) |
 | 安全、历史与全部档案 | [刷写安全记录](docs/15-flash-safety.md) · [早期状态](docs/11-current-status.md) · [后续更正](docs/14-round7-observation-solved.md) · [`docs/` 全部文档](docs) |
-| 参与贡献与接手 | [贡献指南 CONTRIBUTING.md](CONTRIBUTING.md)（流程与证据规范；其中较早的状态段落以本页和 docs/29 为准） · [测试/回滚交接单](docs/20-offline-handoff.md) |
+| 参与贡献与接手 | [贡献指南 CONTRIBUTING.md](CONTRIBUTING.md)（流程与证据规范；其中较早的状态段落以本页和 docs/30 为准） · [测试/回滚交接单](docs/20-offline-handoff.md) |
 
 较早的阶段文档保留原文与时效声明，不覆盖历史结论；当前状态以本页和最新真机报告为准。欢迎补充可复现的驱动修复、失败证据和交接文档，请遵循[贡献指南](CONTRIBUTING.md)的证据与双语规范。
 
@@ -129,17 +148,26 @@ This repository is a reproducible engineering record of kernel and driver work, 
 
 ### Current status
 
-**T58 passed on hardware on 2026-12-20.** Linux 6.12 mounted and unmounted all five target Android logical partitions read-only from the real `super` partition: `system`, `vendor`, `product`, `system_ext`, and `odm`. The diagnostic PID 1 confirmed that `system/bin/init` has the expected AArch64 ELF64 header and read the first byte of `init.rc`. See the **[T58 hardware result](docs/29-t58-hardware-result.md)**.
+**T59 passed its hardware probe of the foundational kernel capabilities required by Android userspace on 2026-12-20.** Building on the verified T56/T58 `#68` kernel, the new `#69` build confirmed Binder/binderfs, SELinux active by default in initial permissive mode, and the built-in Device Mapper control interface on hardware, using the same bounded evidence-capture exit as T58. See the **[T59 offline design and hardware results](docs/30-t59-android-foundations.md)**.
 
-**This is not an Android boot.** Android `init`, zygote, and the UI were not executed. The probe only inspected files as data.
+**This is a kernel-capability probe PASS, not an Android boot.** Android `init`, zygote, and the UI did not run. No Android SELinux policy was loaded and enforcing mode was not tested. No Device Mapper ioctl or dm-verity mapping was exercised and no AVB hash tree was verified; the compiled/linked dm-verity symbols are offline evidence only. No FBE encryption, fs-verity file check, or external-storage write was performed.
 
 | Area | Verified or proven | Pending or unproven |
 |---|---|---|
 | Kernel and EL0 | T45 completed all initcalls, unpacked initramfs, executed a static ELF in EL0, issued `svc` syscalls, and exited. | Vendor first-stage Android `init`, zygote, SurfaceFlinger/UI, and the Android framework. |
 | Platform drivers | pwrap and PMIC regulators (T50b/T51), SWIOTLB and eMMC enumeration (T52), four clock providers (T54), SCPSYS and SMI/LARB/M4U (T56). | Working display/DRM and backlight control. The possible link between display-domain power-off and the observed black screen with backlight on remains unproven. |
-| Android storage | T58 read five real ext4 partitions read-only on hardware. The shared T57/T58 probe passed two sets of four QEMU cases. | Full root-filesystem or Android boot, AVB, dm-verity, SELinux, Binder, and device-mapper. T57 resident mode and its 35-second heartbeat remain unproven on hardware. |
+| Android storage | T58 read five real ext4 partitions read-only on hardware; T59 rechecked all five read-only mounts and unmounts. Two sets of four QEMU cases passed for T57/T58. | Full root-filesystem or Android boot, actual AVB hash-tree verification or dm-verity mappings, FBE encryption, and enforcing access control under an Android policy. T57 resident mode and its 35-second heartbeat remain unproven on hardware. |
+| Android kernel foundations | T59 booted `#69` on hardware. A mounted binderfs exposed `binder-control`, `binder`, `hwbinder`, and `vndbinder` to `statx`; the `enforce` byte read from selinuxfs was `0`, matching the LSM initialization log; Device Mapper ioctl 4.48.0 initialized and `/dev/mapper/control` existed. Boot logs also reported `.fscrypt` and `fscrypt-provisioning` key types registered. | This is a kernel probe only: no Android Binder service, policy load or enforcement, DM ioctl/mapping, or verified dm-verity/AVB. The `dm_verity_init` symbol is offline evidence only; FBE encryption, fs-verity file verification, and writes to external storage were not tested. |
 
-Baseline: Redmi 9A (`dandelion`, MT6762G, arm64), vendor Linux 4.19 to AOSP ACK `android16-6.12`; the latest hardware kernel is `6.12.97-gf9211ef4472f-dirty`, build `#68`. The device is non-A/B; the probe uses only slot 0 on a 4.5 GiB `super`. The diagnostic userspace is a custom static AArch64 ELF and minimal initramfs, not Android `init`.
+Baseline: Redmi 9A (`dandelion`, MT6762G, arm64), vendor Linux 4.19 to AOSP ACK `android16-6.12`; the latest hardware kernel is `6.12.97-gf9211ef4472f-dirty`, T59 build `#69` (T56/T58 used `#68`). The device is non-A/B; the probe uses only slot 0 on a 4.5 GiB `super`. The diagnostic userspace is a custom static AArch64 ELF and minimal initramfs, not Android `init`.
+
+### T59 evidence and limits
+
+T59 adds `T59_ANDROID_FOUNDATIONS` to the shared T58 capture probe; `T58_CAPTURE_EXIT` still independently controls the bounded exit. After `DONE`, the diagnostic PID 1 mounts binderfs, checks its four default nodes with `statx`, unmounts it, reads one byte from selinuxfs `enforce` and unmounts it, then checks `/dev/mapper/control` with `statx`. It performs no Device Mapper ioctl or mapping and writes no block device; the vendor `init` was not run after a static fstab audit identified formattable `/data` and `/metadata` and multiple writable mounts.
+
+- LK recorded `kernel real kernel_sz=0x00aaf11d` (11,202,845 bytes, matching the `#69` gzip) and a 4,939-byte ramdisk (T58 used 4,242). The `#69` banner and the new markers prove this was not an old snapshot. The strict console validator with `--capture-exit --android-foundations` passed; raw logs and binaries remain private.
+- The probe printed `T57: FOUNDATION binderfs=1 control=1 binder=1 hwbinder=1 vndbinder=1`, `T57: FOUNDATION selinuxfs=1 enforce=0`, and `T57: FOUNDATION dm_control=1`. These confirm kernel interfaces and the initial permissive state, not Android services using them. Kernel boot logs independently recorded SELinux/LSM initialization, Device Mapper ioctl initialization, and fscrypt key-type registration.
+- All five real partitions again mounted and unmounted read-only. After `HOLD pid=1`, PID 1 deliberately exited about 2 seconds later, triggering the expected `Attempted to kill init` panic for evidence capture. This is not a new fault and is not proof of automatic rollback. The original `boot` was restored; final hashes of `boot`, `recovery`, `vbmeta`, and the `super` header matched their pre-test baseline. The device remains in stock recovery, and Android boot was not confirmed after restoration.
 
 ### T58 evidence and limits
 
@@ -159,13 +187,14 @@ Baseline: Redmi 9A (`dandelion`, MT6762G, arm64), vendor Linux 4.19 to AOSP ACK 
 - **T52–T54:** `swiotlb=force` fixed the DMA overflow and enumerated eMMC as HS200 `S0J39D 116 GiB` with 43 partitions. T54 bound four clock providers (bound platform devices 18 to 22); SMI common/LARB deferred on SCPSYS genpd, and M4U remained unbound. See **[T52 result](docs/21-t52-hardware-result.md)** and **[T54 result](docs/22-t54-hardware-result.md)**.
 - **T55–T56:** T55 powered several SCPSYS domains but hit a NULL `pd->infracfg` dereference in `mfg`; three missing `mediatek,infracfg` references were the identified defect. T56 added them, registered `scpsys provider added`, bound SMI common, four LARBs, clocks, and M4U, left `devices_deferred` empty, and completed 643 diagnostic records. Its intentional PID 1 exit required manual recovery. See **[T55 result](docs/24-t55-hardware-result.md)** and **[T56 result](docs/26-t56-hardware-result.md)**.
 - **T57–T58:** offline read-only probe verification passed; T57 on hardware remained unproven; T58 proved the shared read path and bounded evidence capture on hardware. See **[T57 attempt](docs/27-t57-hardware-attempt.md)** and **[T58 result](docs/29-t58-hardware-result.md)**.
+- **T59:** enabled foundational kernel capabilities on the verified `#68` base; the new `#69` build passed the hardware probe for Binder/binderfs, initial permissive SELinux, and the Device Mapper control interface. This is not an Android boot. See **[T59 design and results](docs/30-t59-android-foundations.md)**.
 
 ### Tools and safety
 
-The probe lives in [`scripts/user-storage-init.c`](scripts/user-storage-init.c), with layout validation in [`scripts/t57_layout.py`](scripts/t57_layout.py), strict active-console extraction in [`scripts/t57-console.py`](scripts/t57-console.py), and synthetic-disk QEMU cases in [`scripts/qemu-t57.py`](scripts/qemu-t57.py). From a Linux checkout with the private artifacts prepared as described in the [T58 capture record](docs/28-t58-evidence-capture.md), the capture branch can be reproduced offline:
+The probe lives in [`scripts/user-storage-init.c`](scripts/user-storage-init.c), with layout validation in [`scripts/t57_layout.py`](scripts/t57_layout.py), strict active-console extraction in [`scripts/t57-console.py`](scripts/t57-console.py), synthetic-disk QEMU cases in [`scripts/qemu-t57.py`](scripts/qemu-t57.py), and boot v2 payload verification in [`scripts/verify-boot-ramdisk.py`](scripts/verify-boot-ramdisk.py). `T59_ANDROID_FOUNDATIONS` gates only the new post-`DONE` checks; `--android-foundations` makes the console and QEMU validators require their three success tokens. The boot verifier passed all 11 checks for T59. From a Linux checkout with the private artifacts prepared as described in the [T59 record](docs/30-t59-android-foundations.md), reproduce the new probe cases offline:
 
 ```sh
-python3 -B scripts/qemu-t57.py --capture-exit out/boot-t58-system-ro-capture.img out/t57-lp-head.bin
+python3 -B scripts/qemu-t57.py --capture-exit --android-foundations out/boot-t59-android-foundations.img out/t57-lp-head.bin
 ```
 
 Raw logs, snapshots, and binaries stay in local `out/`, ignored by [`.gitignore`](.gitignore).
@@ -174,7 +203,7 @@ Raw logs, snapshots, and binaries stay in local `out/`, ignored by [`.gitignore`
 
 ### Read next
 
-- **[Contributing guide](CONTRIBUTING.md)** for workflow and evidence conventions; its older status paragraphs are superseded by this page and the T58 report.
+- **[Contributing guide](CONTRIBUTING.md)** for workflow and evidence conventions; its older status paragraphs are superseded by this page and the T59 report.
 - **[T46–T52 notes](docs/18-runtime-fdt-t47.md)**, **[offline log](docs/19-offline-progress.md)**, and **[handoff notes](docs/20-offline-handoff.md)** for driver design, candidates, and test order.
 - [`scripts/`](scripts), [`patches/`](patches), [`kernel/`](kernel), and [`docs/`](docs) for code, instrumentation, and the complete archive, including earlier notes that retain their freshness banners.
 - **License:** documentation and scripts are MIT-licensed. Driver code adapted from vendor trees and kernel patches retain their original GPL-2.0 terms (`patches/bringup_ladder.c` carries an SPDX identifier). Third-party reference material is not redistributed here.
