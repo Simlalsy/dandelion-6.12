@@ -1600,6 +1600,168 @@ static void t61k_log_root_mountinfo(void)
 }
 #endif
 
+#ifdef T61_FSTAB_FILTER_LOGICAL
+#define T61U_FSTAB_MAX 16384
+static unsigned char t61u_in[T61U_FSTAB_MAX];
+static unsigned char t61u_out[T61U_FSTAB_MAX];
+
+static void t61u_error(const char *stage, long ret)
+{
+    put("<5>T61U: FSTAB_FILTER error=");
+    put(stage);
+    put(" stage_ret=");
+    number(ret);
+    put(" bind=not_attempted");
+    send();
+}
+
+static int t61u_word(unsigned char c)
+{
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+           (c >= '0' && c <= '9') || c == '_' || c == '-';
+}
+
+static int t61u_drop_line(const unsigned char *line, size_t len)
+{
+    size_t i = 0;
+    while (i < len && (line[i] == ' ' || line[i] == '\t' || line[i] == '\r')) i++;
+    if (i < len && line[i] == '#') return 0;
+    for (i = 0; i + 7 <= len; i++) {
+        if (line[i] == 'l' && line[i + 1] == 'o' && line[i + 2] == 'g' &&
+            line[i + 3] == 'i' && line[i + 4] == 'c' && line[i + 5] == 'a' &&
+            line[i + 6] == 'l') {
+            int prev_word = i > 0 && t61u_word(line[i - 1]);
+            int next_word = i + 7 < len && t61u_word(line[i + 7]);
+            if (!prev_word && !next_word) return 1;
+        }
+    }
+    return 0;
+}
+
+static long t61u_read_file(int fd, unsigned char *buf, size_t cap, size_t *length)
+{
+    size_t n = 0;
+    for (;;) {
+        if (n == cap) return -EFBIG;
+        long r = call(read, fd, buf + n, cap - n, 0, 0, 0);
+        if (r == -EINTR) continue;
+        if (r < 0) return r;
+        if (!r) {
+            *length = n;
+            return 0;
+        }
+        n += (size_t)r;
+    }
+}
+
+static long t61u_write_file(int fd, const unsigned char *buf, size_t len)
+{
+    size_t n = 0;
+    while (n < len) {
+        long r = call(write, fd, buf + n, len - n, 0, 0, 0);
+        if (r == -EINTR) continue;
+        if (r < 0) return r;
+        if (!r) return -EIO;
+        n += (size_t)r;
+    }
+    return 0;
+}
+
+static void t61u_filter_fstab(void)
+{
+    static const char src[] = "/vendor/etc/fstab.mt6765";
+    static const char tmp[] = "/mnt/.t61u_fstab";
+    size_t in_len = 0;
+    long fd = call(openat, AT_FDCWD, src, O_RDONLY | O_CLOEXEC, 0, 0, 0);
+    if (fd < 0) {
+        t61u_error("open_source", fd);
+        return;
+    }
+    long rr = t61u_read_file(fd, t61u_in, sizeof(t61u_in), &in_len);
+    close(fd);
+    if (rr < 0) {
+        t61u_error("read_source", rr);
+        return;
+    }
+    if (!in_len) {
+        t61u_error("empty_source", -EINVAL);
+        return;
+    }
+    size_t pos = 0, out_len = 0;
+    long lines = 0, kept = 0, dropped = 0;
+    while (pos < in_len) {
+        size_t start = pos;
+        while (pos < in_len && t61u_in[pos] != '\n') pos++;
+        if (pos < in_len) pos++;
+        size_t end = pos;
+        if (end > start && t61u_in[end - 1] == '\n') end--;
+        if (end > start && t61u_in[end - 1] == '\r') end--;
+        lines++;
+        if (t61u_drop_line(t61u_in + start, end - start)) {
+            dropped++;
+        } else {
+            for (size_t j = start; j < pos; j++) t61u_out[out_len++] = t61u_in[j];
+            kept++;
+        }
+    }
+    if (!out_len) {
+        t61u_error("empty_output", -EINVAL);
+        return;
+    }
+    fd = call(openat, AT_FDCWD, tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600, 0, 0);
+    if (fd < 0) {
+        t61u_error("open_private", fd);
+        return;
+    }
+    long wr = t61u_write_file(fd, t61u_out, out_len);
+    if (wr < 0) {
+        t61u_error("write_private", wr);
+        close(fd);
+        return;
+    }
+    long sync_ret = call(fsync, fd, 0, 0, 0, 0, 0);
+    long close_ret = close(fd);
+    if (sync_ret < 0 || close_ret < 0) {
+        t61u_error(sync_ret < 0 ? "fsync_private" : "close_private",
+                   sync_ret < 0 ? sync_ret : close_ret);
+        return;
+    }
+    long bind_ret = call(mount, tmp, src, 0, MS_BIND, 0, 0);
+    put("<5>T61U: FSTAB_FILTER in_bytes=");
+    number((long)in_len);
+    put(" out_bytes=");
+    number((long)out_len);
+    put(" lines=");
+    number(lines);
+    put(" kept=");
+    number(kept);
+    put(" dropped_logical=");
+    number(dropped);
+    put(" bind=");
+    number(bind_ret);
+    send();
+    if (bind_ret) return;
+    fd = call(openat, AT_FDCWD, src, O_RDONLY | O_CLOEXEC, 0, 0, 0);
+    if (fd < 0) {
+        put("<5>T61U: FSTAB_VERIFY readback=open_error ret=");
+        number(fd);
+        send();
+        return;
+    }
+    size_t vlen = 0;
+    long vr = t61u_read_file(fd, t61u_in, sizeof(t61u_in), &vlen);
+    close(fd);
+    long match = vr == 0 && vlen == out_len && equal(t61u_in, t61u_out, out_len) ? 1 : 0;
+    put("<5>T61U: FSTAB_VERIFY readback_bytes=");
+    number(vr < 0 ? vr : (long)vlen);
+    put(" expected_bytes=");
+    number((long)out_len);
+    put(" match=");
+    number(match);
+    send();
+}
+#endif
+
 static __attribute__((noreturn)) void t61_init_child(void)
 {
     long dup_out = call(dup3, kmsg, 1, 0, 0, 0, 0);
@@ -1731,6 +1893,32 @@ static __attribute__((noreturn)) void t61_init_child(void)
         number(t61s_links_ok);
         put(" expected=7");
         send();
+#ifdef T61_BYNAME_USERDATA
+        static const struct {
+            const char *target;
+            const char *link;
+        } t61v_links[] = {
+            {"/dev/block/mmcblk0p41", "/dev/block/platform/bootdevice/by-name/userdata"},
+        };
+        long t61v_links_ok = 0;
+        for (size_t i = 0; i < sizeof(t61v_links) / sizeof(t61v_links[0]); i++) {
+            long r = call(symlinkat, t61v_links[i].target, AT_FDCWD, t61v_links[i].link, 0, 0, 0);
+            if (!r) t61v_links_ok++;
+            put("<5>T61V: BYNAME SYMLINK path=");
+            put(t61v_links[i].link);
+            put(" target=");
+            put(t61v_links[i].target);
+            put(" ret=");
+            number(r);
+            send();
+        }
+        put("<5>T61V: BYNAME links_ok=");
+        number(t61s_links_ok + t61v_links_ok);
+        put(" added=");
+        number(t61v_links_ok);
+        put(" expected=8");
+        send();
+#endif
 #endif
     }
     put("<5>T61E: DEV umount=");
@@ -1767,6 +1955,50 @@ static __attribute__((noreturn)) void t61_init_child(void)
     put("<5>T61H: MNT path=/mnt flags=nodev_noexec_nosuid size=67108864 ret=");
     number(m_mnt);
     send();
+#endif
+#if defined(T61_VENDOR_MNT_DIRS) && defined(T61_INIT_MNT_TMPFS)
+    if (!m_mnt) {
+        static const struct {
+            const char *path;
+            long mode;
+        } t61t_dirs[] = {
+            {"/mnt/vendor", 0755},
+            {"/mnt/vendor/protect_f", 0771},
+            {"/mnt/vendor/protect_s", 0771},
+            {"/mnt/vendor/nvdata", 0771},
+            {"/mnt/vendor/nvcfg", 0771},
+            {"/mnt/vendor/persist", 0771},
+        };
+        long t61t_ok = 0;
+        for (size_t i = 0; i < sizeof(t61t_dirs) / sizeof(t61t_dirs[0]); i++) {
+            long r = call(mkdirat, AT_FDCWD, t61t_dirs[i].path, t61t_dirs[i].mode, 0, 0, 0);
+            long chmod_ret = -1;
+            if (!r) {
+                chmod_ret = call(fchmodat, AT_FDCWD, t61t_dirs[i].path, t61t_dirs[i].mode, 0, 0, 0);
+                if (!chmod_ret) t61t_ok++;
+            }
+            put("<5>T61T: VENDOR_MKDIR path=");
+            put(t61t_dirs[i].path);
+            put(" mode=");
+            number(t61t_dirs[i].mode);
+            put(" ret=");
+            number(r);
+            put(" chmod=");
+            number(chmod_ret);
+            send();
+        }
+        put("<5>T61T: VENDOR_DIRS ok=");
+        number(t61t_ok);
+        put(" expected=6");
+        send();
+    } else {
+        put("<5>T61T: VENDOR_DIRS skipped mount=");
+        number(m_mnt);
+        send();
+    }
+#endif
+#ifdef T61_FSTAB_FILTER_LOGICAL
+    t61u_filter_fstab();
 #endif
 #ifdef T61_INIT_SELINUXFS
     long m_selinux = call(mount, "selinuxfs", "/sys/fs/selinux", "selinuxfs", 0, 0, 0);
