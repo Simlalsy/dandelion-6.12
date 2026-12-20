@@ -1,6 +1,6 @@
 # 离线进度交接与真机测试顺序（T52–T54）/ Offline handoff and hardware test order
 
-> **状态 / Status：** 用户离开期间没有刷写、重启或改写设备分区。最后一次真机操作是 T51 取证后的还原：设备回到 r48 recovery，分区恢复为原厂 `boot`。以下 T52、T53、T54 都是**离线编译/打包候选，均未在真机启动，也未获刷写授权**。刷写任何候选前必须再次取得用户明确同意，并重新读取设备实际状态和哈希；本文件不是自动刷机脚本。
+> **状态 / Status：** 用户离开期间没有刷写、重启或改写设备分区。最后一次真机操作是 T51 取证后的还原：设备回到 r48 recovery，分区恢复为原厂 `boot`。本文记录的是当时写成的离线候选与测试顺序。**后续更新：** 用户返回并授权后，T52 已于 2026-12-20 11:48 真机验证成功，eMMC 区块设备枚举、取证及原厂 boot 还原均已完成，见 [T52 真机结果](21-t52-hardware-result.md)。T53、T54 当时未刷入，且截至目前仍未刷入，也无刷写授权；T54 必须先另行取得用户明确同意。以下 T52 行保留当时状态，实际执行结果以 docs/21 为准；T54 测试仍按本文件安全顺序单独授权、备份、取证并立即还原。
 
 ## 1. 最后已知的设备安全基线
 
@@ -16,7 +16,7 @@
 
 | 候选 | 大小（字节） | SHA-256 | 基线/内容 | 设计目的与限制 |
 |---|---:|---|---|---|
-| T52 `out/boot-t52-swiotlb-force-diag.img` | 11,079,680 | `76640c87435fb6a9df81df7ba8bc0b8cde7ae97f5a13899a26f7f5506634856f` | 与真机已运行 T51（#64）仅相差 FDT 内 6 字节：`swiotlb=noforce` → `swiotlb=force` | 最小变量测试 eMMC 32 位 DMA 高地址溢出 `-28`；其他内核逻辑相同。未验证。 |
+| T52 `out/boot-t52-swiotlb-force-diag.img` | 11,079,680 | `76640c87435fb6a9df81df7ba8bc0b8cde7ae97f5a13899a26f7f5506634856f` | 与真机已运行 T51（#64）仅相差 FDT 内 6 字节：`swiotlb=noforce` → `swiotlb=force` | **已另行授权并在真机验证成功**：64 MiB SWIOTLB 生效，eMMC HS200 `S0J39D 116 GiB`、`mmcblk0`+43 分区出现；已恢复原厂 boot。详见 docs/21。 |
 | T53 `out/boot-t53-smi-m4u-swiotlb-force-diag.img` | 11,079,680 | `b51c70d087a3ce8cfda331f671af1f3201068b744b0a35f65565ce29c54c9541` | T52 的 cmdline/ramdisk + T53 SMI #65 内核（新增 MT6765 common/LARB 插件） | 中间候选；当时四个显示时钟驱动仍未启用，SMI/LARB 预计取时钟延迟。已被 T54 包含，通常无需单独刷。 |
 | T54 `out/boot-t54-clock-providers-smi-m4u-swiotlb-force-diag.img` | 11,081,728 | `76a30e6582916ee12878bdcd5513b40693a3fb6c1b31684c5cd3913293f9c310` | T53 + 内建 `clk-mt6765-{mm,img,vcodec,cam}`，#66 | 验证范围更大的下一阶段；clock/SMI/M4U 均只通过编译/符号静态检查，运行时未验证。 |
 

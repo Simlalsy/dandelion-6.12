@@ -2,6 +2,8 @@
 
 本文件只记录未刷入的离线工作。用户明确表示暂时无法做真机验证后，设备保持已验证的原厂 `boot`，不再刷写、重启或改写任何设备分区。真机结果仍以 [docs/18-runtime-fdt-t47.md](18-runtime-fdt-t47.md) 为准。
 
+**后续状态（2026-12-20 11:48）：** 用户返回后，T52 已获授权完成真机测试并成功识别 eMMC，取证后恢复原厂 boot；实际结果见 [docs/21-t52-hardware-result.md](21-t52-hardware-result.md)。本文件中的 T52/T53/T54 记录保持离线阶段原貌；T53/T54 仍未刷入。
+
 Entries here cover offline-only work while the user is away from the device. No commits in this log authorize a hardware write; T52/T53 remain unflashed candidates.
 
 ## T52：SWIOTLB-force 启动候选（离线）
