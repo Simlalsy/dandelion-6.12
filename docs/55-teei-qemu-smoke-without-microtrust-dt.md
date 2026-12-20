@@ -5,7 +5,7 @@
 ## 1. QEMU-only 镜像与有界测试
 
 - 内核是上一阶段独立实验树生成的 `#73 SMP PREEMPT Sun Dec 20 21:44:00 CST 2026`；以 T61z boot 为模板、保持其 ramdisk `24,650 B` 与 DTB/trailing，仅用于 QEMU。
-- 测试包私有路径 `E:/dandelion-6.12-t61/out/t62-teei-qemu-smoke-boot.img`：**11,370,496 B**，SHA-256 `b9fe5b022f66d0030d20aaa11c493aeee7b18200a282b641f990a5ebe6f7997d`。包装结构校验 11 项通过；**它不是真机候选**。
+- 私有测试包 `t62-teei-qemu-smoke-boot.img`：**11,370,496 B**，SHA-256 `b9fe5b022f66d0030d20aaa11c493aeee7b18200a282b641f990a5ebe6f7997d`。包装结构校验 11 项通过；**它不是真机候选**。
 - 私有 runner 复用现有 `scripts/qemu-t57.py` 的官方 fixtures/判定，每次设置 32 秒 deadline、`-no-reboot`，结束或超时后 terminate→wait→kill fallback，复查 QEMU 残留进程为 0。
 - 第一轮 runner 自测出现三例 FAIL，原因是私有 runner 初始漏做 fixture 注入；修正后完整重跑的四个正式结果如下。首轮是测试装配问题，不计作内核失败。
 
@@ -24,7 +24,7 @@ clean 的串口由主代理独立回读确认：
 - `T57: MOUNT` 五个合成 ext4、`DONE mounted=5 init=1`、`HOLD pid=1`、`EXIT … after_s=2`；
 - 没有 `Oops`、`BUG:`、`Internal error` 或非预期的内核 warning；末尾 panic 是 T61 诊断程序有意退出 PID 1 的预期结果；
 - 串口有 QEMU 双重输出重复行，因此不要把每条日志按出现次数解释为多次事件。汇总判定来自官方 marker 检查，不是重复行计数。
-- QEMU clean 已见 T59 binderfs/selinuxfs/dm-control 基础检查及 T61 既有探针 marker；没有执行真实 Android init、TEE TA、Beanpod 或 SMC。
+- QEMU clean 已见 T59 binderfs/selinuxfs/dm-control 基础检查及 T61 既有探针标记；没有运行真实 Android init、TEE TA 或 Beanpod。未跟踪固件调用，不能据此断言所有路径零 SMC。
 
 汇总记录 `t62-teei-smoke-summary.log`，2,758 B，SHA-256 `35edee29da4724ac798b37b2e10fda7f9e115a94c771c307f947978ee6023073`（私有 out；上述哈希由独立回读确认）。
 
@@ -40,7 +40,9 @@ clean 的串口由主代理独立回读确认：
 
 ## 4. 静态初始化/固件风险审计（尚未在硬件验证）
 
-### 4.1 启动早期：低到中风险
+### 4.1 启动早期：单核 QEMU 未覆盖的多核路径
+
+**后续复核（T63/T64）：** 不能从 Soter 的缺 DT 返回推导出所有 initcall 都不会调用安全固件。`tz_driver/teei_client_main.c` 定义了 `TEEI_SWITCH_BIG_CORE`；在 `CONFIG_MICROTRUST_DYNAMIC_CORE` 未启用且 CPU 6 在线时，`teei_client_init()` 可以先调用 `teei_move_cpu_context(6, 0)`，再通过 `teei_secure_call(N_SWITCH_CORE, …)` 发起 SMC。已在 `#74` 的链接产物核实这个条件分支；这不是固件返回值的实机追踪。此处单核 virt 测试没有覆盖该分支，用户态超时和 SIGKILL 也不能保证收回不返回的固件调用。
 
 - 子系统 `tee_init` 创建 class/chrdev；后续 device initcall 顺序为 `soter_driver_init` → `teei_client_init` → `vfs_init` → `fp_init` → `keymaster_init`。这些入口主要注册设备、线程；早期 OF 检查仅在 Soter 的 `shared_mem_pool_setup()` 查 `compatible="microtrust,shared_mem"`。
 - 无该节点时，`soter_config_shm_memremap()` 返回 `-EINVAL`，`soter_driver_init` 路径退出、不发 SMC；有节点时它会 `ioremap_cache(base,size)` 并登记共享池，再注册 `isee_tee` 设备；**这本身仍没有固件握手**。
