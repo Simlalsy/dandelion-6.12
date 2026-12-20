@@ -2,6 +2,8 @@
 
 > **最新真机结果 · T63 / Linux 6.12 `#74`**　Microtrust 驱动到达 `TEEI_BOOT_OK`，真实 `/data` 挂载成功，但 `vold` 在初始化用户存储时报告版本不匹配。**尚未进入 Android 界面。** [实机时间线、写盘范围与恢复状态](docs/56-teei-t63-hardware.md)
 
+> **离线进展 · T64 / T64b**　`#75`、`#76` 已完成 ARM64 链接和 QEMU 回归。内核客户端改用直接会话接口，模拟后端 9 组测试通过；两版均未上机。[补丁、复现和验证边界](docs/57-teei-kernel-client-and-loader.md)
+
 **将 Redmi 9A（`dandelion`，MediaTek MT6762G）的内核从厂商 Linux 4.19 移植到 AOSP ACK Linux 6.12。**
 
 这是面向贡献者与交接者的开源移植工程。目标是以 ACK `android16-6.12` 为骨架按需移植 dandelion 的 vendor 驱动，尽可能推进到 Android 可启动、可交互：4.19 的 vendor `.ko` 不能直接复用于 6.12，因此要逐层补齐运行时 FDT、pwrap/PMIC、时钟、电源域、IOMMU 与存储。仓库持续记录改动、可复现实验、真机证据和未解决问题，以真机可核对的证据为准，不把驱动绑定或离线通过等同于 Android 已启动。参见[移植计划](docs/00-plan.md)。
