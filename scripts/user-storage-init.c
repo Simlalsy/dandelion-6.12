@@ -8,6 +8,9 @@
 #include <linux/openat2.h>
 #include <linux/stat.h>
 #include <linux/time_types.h>
+#ifdef T61_CANONICAL_ROOT
+#include <linux/errno.h>
+#endif
 
 typedef unsigned long size_t;
 struct extent { const char *name; __u64 offset, length; };
@@ -450,6 +453,530 @@ static void probe_foundations(void)
 }
 #endif
 
+#ifdef T61_CANONICAL_ROOT
+#define T61_SIGCHLD 17L
+#define T61_CHILD_STACK_SIZE 16384
+#define T61_LOCAL_HEADER 0x04034b50UL
+
+static const char *const t61_loop_paths[] = {
+    "/dev/loop0", "/dev/loop1", "/dev/loop2", "/dev/loop3", "/dev/loop4",
+};
+static const char *const t61_targets[] = {
+    "/newroot", "/newroot/vendor", "/newroot/product", "/newroot/system_ext", "/newroot/odm",
+};
+static int t61_loop_fds[] = {-1, -1, -1, -1, -1};
+static int t61_root_mounted[] = {0, 0, 0, 0, 0};
+static int t61_mounts;
+static int t61_apex_tmpfs, t61_apex_mounted;
+static int t61_apex_loop = -1, t61_apex_backing = -1;
+static unsigned char t61_child_stack[T61_CHILD_STACK_SIZE] __attribute__((aligned(16)));
+static char *const t61_argv[] = {(char *)"toybox", (char *)"true", 0};
+static char *const t61_envp[] = {
+    (char *)"PATH=/system/bin:/system/bin/bootstrap",
+    (char *)"LD_LIBRARY_PATH=/apex/com.android.runtime/lib64/bionic:/system/lib64",
+    0,
+};
+
+static void t61_log_mount(int ok, const struct extent *part, const char *loop_path,
+                          int mounts, const char *stage, long err, __u64 bytes)
+{
+    put("<5>T57: STAGE t61_mount name=");
+    put(part->name);
+    put(" loop=");
+    put(loop_path + 5);
+    put(" ok=");
+    number(ok);
+    put(" err=");
+    number(err);
+    put(" mounts=");
+    number(mounts);
+    if (ok) {
+        put(" bytes=");
+        number((long)bytes);
+    } else {
+        put(" stage=");
+        put(stage);
+    }
+    send();
+}
+
+static void t61_log_apex_fail(const char *stage, long err)
+{
+    put("<5>T57: STAGE t61_apex mounted=0 stage=");
+    put(stage);
+    put(" err=");
+    number(err);
+    put(" mounts=");
+    number(t61_mounts);
+    send();
+}
+
+static long t61_configure_loop(int backing, int loop, __u64 offset, __u64 bytes)
+{
+    static struct loop_config config;
+    config.fd = backing;
+    config.block_size = 0;
+    config.info.lo_offset = offset;
+    config.info.lo_sizelimit = bytes;
+    config.info.lo_flags = LO_FLAGS_READ_ONLY | LO_FLAGS_AUTOCLEAR;
+    return ioctl(loop, LOOP_CONFIGURE, &config);
+}
+
+static long t61_verify_loop(int loop, __u64 offset, __u64 bytes)
+{
+    int ro = -1;
+    __u64 size = 0;
+    struct loop_info64 status;
+    long ret = ioctl(loop, BLKROGET, &ro);
+    if (ret) return ret;
+    if (ro != 1) return -EIO;
+    ret = ioctl(loop, BLKGETSIZE64, &size);
+    if (ret) return ret;
+    if (size != bytes) return -EIO;
+    ret = ioctl(loop, LOOP_GET_STATUS64, &status);
+    if (ret) return ret;
+    if (status.lo_offset != offset || status.lo_sizelimit != bytes ||
+        (status.lo_flags & (LO_FLAGS_READ_ONLY | LO_FLAGS_AUTOCLEAR)) !=
+            (LO_FLAGS_READ_ONLY | LO_FLAGS_AUTOCLEAR)) return -EIO;
+    return 0;
+}
+
+static void t61_mount_one(int super, size_t index)
+{
+    const struct extent *part = &partitions[index];
+    const char *loop_path = t61_loop_paths[index];
+    const char *target = t61_targets[index];
+    int loop = open_ro(loop_path);
+    if (loop < 0) {
+        t61_log_mount(0, part, loop_path, t61_mounts, "loop_open", loop, 0);
+        return;
+    }
+    long ret = t61_configure_loop(super, loop, part->offset, part->length);
+    if (ret) {
+        t61_log_mount(0, part, loop_path, t61_mounts, "configure", ret, 0);
+        close(loop);
+        return;
+    }
+    ret = t61_verify_loop(loop, part->offset, part->length);
+    if (ret) {
+        t61_log_mount(0, part, loop_path, t61_mounts, "verify", ret, 0);
+        close(loop);
+        return;
+    }
+    ret = call(mkdirat, AT_FDCWD, target, 0755, 0, 0, 0);
+    if (ret && ret != -EEXIST) {
+        t61_log_mount(0, part, loop_path, t61_mounts, "mkdir", ret, 0);
+        close(loop);
+        return;
+    }
+    long flags = MS_RDONLY | MS_NODEV | MS_NOSUID | MS_NOATIME;
+    ret = call(mount, loop_path, target, "ext4", flags, "noload", 0);
+    if (ret) {
+        t61_log_mount(0, part, loop_path, t61_mounts, "mount", ret, 0);
+        close(loop);
+        return;
+    }
+    t61_loop_fds[index] = loop;
+    t61_root_mounted[index] = 1;
+    t61_mounts++;
+    t61_log_mount(1, part, loop_path, t61_mounts, "ok", 0, part->length);
+}
+
+static void t61_mount_root(int super)
+{
+    for (size_t i = 0; i < sizeof(t61_loop_paths) / sizeof(t61_loop_paths[0]); i++)
+        t61_mount_one(super, i);
+}
+
+static int t61_open_regular(int root, const char *path, __u64 *size)
+{
+    const struct open_how how = {
+        .flags = O_RDONLY | O_CLOEXEC | O_NONBLOCK,
+        .resolve = RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS | RESOLVE_NO_XDEV,
+    };
+    int fd = call(openat2, root, path, &how, sizeof(how), 0, 0);
+    if (fd < 0) return fd;
+    struct statx st;
+    long ret = call(statx, fd, "", AT_EMPTY_PATH, STATX_TYPE | STATX_SIZE, &st, 0);
+    if (ret || (st.stx_mode & S_IFMT) != S_IFREG) {
+        close(fd);
+        return ret ? ret : -EINVAL;
+    }
+    *size = st.stx_size;
+    return fd;
+}
+
+static int t61_zip_payload(int fd, __u64 file_size, __u64 *payload_offset,
+                           __u64 *payload_size, const char **why)
+{
+    static unsigned char chunk[8192];
+    static const unsigned char wanted[] = "apex_payload.img";
+    if (file_size < 30) {
+        *why = "zip_too_small";
+        return -ENOEXEC;
+    }
+    __u64 pos = 0;
+    while (pos < file_size) {
+        __u64 left = file_size - pos;
+        size_t want = left < sizeof(chunk) ? (size_t)left : sizeof(chunk);
+        long got = call(pread64, fd, chunk, want, pos, 0, 0);
+        if (got < 0) {
+            *why = "zip_read";
+            return (int)got;
+        }
+        if (!got) break;
+        for (long i = 0; i + 4 <= got; i++) {
+            if (chunk[i] != 'P' || chunk[i + 1] != 'K' || chunk[i + 2] != 3 || chunk[i + 3] != 4)
+                continue;
+            __u64 header = pos + (__u64)i;
+            if (header > file_size - 30) continue;
+            unsigned char h[30];
+            long n = call(pread64, fd, h, sizeof(h), header, 0, 0);
+            if (n < 0) {
+                *why = "zip_read";
+                return (int)n;
+            }
+            if (n != (long)sizeof(h) || le32(h) != T61_LOCAL_HEADER) continue;
+            unsigned int flags = le32(h + 6) & 0xffff;
+            unsigned int method = le32(h + 8) & 0xffff;
+            __u64 compressed = le32(h + 18);
+            __u64 uncompressed = le32(h + 22);
+            unsigned int name_len = le32(h + 26) & 0xffff;
+            unsigned int extra_len = le32(h + 28) & 0xffff;
+            if (name_len != sizeof(wanted) - 1) continue;
+            if (name_len > file_size - header - 30) continue;
+            unsigned char name[sizeof(wanted) - 1];
+            n = call(pread64, fd, name, name_len, header + 30, 0, 0);
+            if (n < 0) {
+                *why = "zip_read";
+                return (int)n;
+            }
+            if (n != (long)name_len || !equal(name, wanted, name_len)) continue;
+            if (flags & 1) {
+                *why = "zip_encrypted";
+                return -EOPNOTSUPP;
+            }
+            if (method != 0) {
+                *why = "zip_method";
+                return -EOPNOTSUPP;
+            }
+            __u64 data_len = 30 + (__u64)name_len + extra_len;
+            if (data_len > file_size - header) {
+                *why = "zip_bounds";
+                return -EFBIG;
+            }
+            __u64 data = header + data_len;
+            if (!compressed || compressed != uncompressed) {
+                *why = "zip_sizes";
+                return -EINVAL;
+            }
+            if (compressed > file_size - data) {
+                *why = "zip_bounds";
+                return -EFBIG;
+            }
+            *payload_offset = data;
+            *payload_size = compressed;
+            *why = "ok";
+            return 0;
+        }
+        if (got < 4) break;
+        pos += (__u64)(got - 3);
+    }
+    *why = "zip_no_payload";
+    return -ENOENT;
+}
+
+static long t61_check_payload_ext4(int fd, __u64 offset, __u64 size)
+{
+    if (size < 2048) return -EINVAL;
+    unsigned char sb[1024];
+    long got = call(pread64, fd, sb, sizeof(sb), offset + 1024, 0, 0);
+    if (got < 0) return got;
+    if (got != (long)sizeof(sb)) return -EIO;
+    return (le32(sb + 56) & 0xffff) == 0xef53 ? 0 : -ENOEXEC;
+}
+
+static void t61_prepare_apex(void)
+{
+    if (!t61_root_mounted[0]) {
+        t61_log_apex_fail("system_absent", -ENOENT);
+        return;
+    }
+    long ret = call(mkdirat, AT_FDCWD, "/newroot/apex", 0755, 0, 0, 0);
+    if (ret && ret != -EEXIST) {
+        t61_log_apex_fail("tmpfs_mkdir", ret);
+        return;
+    }
+    ret = call(mount, "tmpfs", "/newroot/apex", "tmpfs",
+               MS_NOSUID | MS_NODEV | MS_NOEXEC, "mode=0755,size=1048576", 0);
+    if (ret) {
+        t61_log_apex_fail("tmpfs_mount", ret);
+        return;
+    }
+    t61_apex_tmpfs = 1;
+    ret = call(mkdirat, AT_FDCWD, "/newroot/apex/com.android.runtime", 0755, 0, 0, 0);
+    if (ret && ret != -EEXIST) {
+        t61_log_apex_fail("apex_target_mkdir", ret);
+        return;
+    }
+    int root = open_ro("/newroot");
+    if (root < 0) {
+        t61_log_apex_fail("root_open", root);
+        return;
+    }
+    __u64 apex_bytes = 0;
+    int apex = t61_open_regular(root, "system/apex/com.android.runtime.apex", &apex_bytes);
+    close(root);
+    if (apex < 0) {
+        t61_log_apex_fail("apex_open", apex);
+        return;
+    }
+    __u64 payload_offset = 0, payload_bytes = 0;
+    const char *why = "zip_init";
+    ret = t61_zip_payload(apex, apex_bytes, &payload_offset, &payload_bytes, &why);
+    if (ret) {
+        t61_log_apex_fail(why, ret);
+        close(apex);
+        return;
+    }
+    ret = t61_check_payload_ext4(apex, payload_offset, payload_bytes);
+    if (ret) {
+        t61_log_apex_fail("payload_ext4_magic", ret);
+        close(apex);
+        return;
+    }
+    const char *apex_loop_path = "/dev/loop5";
+    int loop = open_ro(apex_loop_path);
+    if (loop < 0) {
+        t61_log_apex_fail("apex_loop_open", loop);
+        close(apex);
+        return;
+    }
+    ret = t61_configure_loop(apex, loop, payload_offset, payload_bytes);
+    if (ret) {
+        t61_log_apex_fail("apex_loop_configure", ret);
+        close(loop);
+        close(apex);
+        return;
+    }
+    ret = t61_verify_loop(loop, payload_offset, payload_bytes);
+    if (ret) {
+        t61_log_apex_fail("apex_loop_verify", ret);
+        close(loop);
+        close(apex);
+        return;
+    }
+    long flags = MS_RDONLY | MS_NODEV | MS_NOSUID | MS_NOATIME;
+    ret = call(mount, apex_loop_path, "/newroot/apex/com.android.runtime", "ext4", flags, "noload", 0);
+    if (ret) {
+        t61_log_apex_fail("apex_mount", ret);
+        close(loop);
+        close(apex);
+        return;
+    }
+    t61_apex_loop = loop;
+    t61_apex_backing = apex;
+    t61_apex_mounted = 1;
+    put("<5>T57: STAGE t61_apex mounted=1 loop=loop5 off=");
+    number((long)payload_offset);
+    put(" bytes=");
+    number((long)payload_bytes);
+    put(" method=0 magic=ef53 mounts=");
+    number(t61_mounts);
+    send();
+}
+
+static long t61_raw_clone(void (*entry)(void), void *stack_top)
+{
+    register long x0 asm("x0") = T61_SIGCHLD;
+    register long x1 asm("x1") = (long)stack_top;
+    register long x2 asm("x2") = 0;
+    register long x3 asm("x3") = 0;
+    register long x4 asm("x4") = 0;
+    register long x8 asm("x8") = __NR_clone;
+    register long x9 asm("x9") = (long)entry;
+    asm volatile(
+        "svc #0\n\t"
+        "cbnz x0, 1f\n\t"
+        "mov x29, xzr\n\t"
+        "mov x30, xzr\n\t"
+        "blr x9\n\t"
+        "brk #0\n"
+        "1:\n\t"
+        : "+r"(x0)
+        : "r"(x1), "r"(x2), "r"(x3), "r"(x4), "r"(x8), "r"(x9)
+        : "memory", "cc");
+    return x0;
+}
+
+static __attribute__((noreturn)) void t61_child(void)
+{
+    long pid = call(getpid, 0, 0, 0, 0, 0, 0);
+    long ret = call(chroot, "/newroot", 0, 0, 0, 0, 0);
+    put("<5>T61: CHROOT pid=");
+    number(pid);
+    put(" ret=");
+    number(ret);
+    send();
+    if (ret) {
+        call(exit_group, 126, 0, 0, 0, 0, 0);
+        __builtin_unreachable();
+    }
+    ret = call(chdir, "/", 0, 0, 0, 0, 0);
+    if (ret) {
+        put("<5>T61: CHDIR pid=");
+        number(pid);
+        put(" ret=");
+        number(ret);
+        send();
+        call(exit_group, 126, 0, 0, 0, 0, 0);
+        __builtin_unreachable();
+    }
+    put("<5>T61: EXEC name=toybox pid=");
+    number(pid);
+    send();
+    ret = call(execve, "/system/bin/toybox", t61_argv, t61_envp, 0, 0, 0);
+    put("<5>T61: EXEC ret=");
+    number(ret);
+    send();
+    call(exit_group, 127, 0, 0, 0, 0, 0);
+    __builtin_unreachable();
+}
+
+static void t61_probe_toybox(void)
+{
+    unsigned long top = (unsigned long)(t61_child_stack + sizeof(t61_child_stack));
+    top &= ~15UL;
+    long pid = t61_raw_clone(t61_child, (void *)top);
+    if (pid < 0) {
+        put("<5>T61: STAGE t61_clone ok=0 err=");
+        number(pid);
+        send();
+        return;
+    }
+    if (pid == 0) {
+        t61_child();
+        __builtin_unreachable();
+    }
+    int status = 0;
+    long waited;
+    do {
+        waited = call(wait4, pid, &status, 0, 0, 0, 0);
+    } while (waited == -EINTR);
+    if (waited < 0) {
+        put("<5>T61: WAIT pid=");
+        number(pid);
+        put(" error=");
+        number(waited);
+        send();
+        return;
+    }
+    long exited = (status & 0x7f) == 0;
+    long code = exited ? ((status >> 8) & 0xff) : 0;
+    long signal = exited ? 0 : (status & 0x7f);
+    put("<5>T61: WAIT pid=");
+    number(pid);
+    put(" exited=");
+    number(exited);
+    put(" code=");
+    number(code);
+    put(" signal=");
+    number(signal);
+    send();
+}
+
+static void t61_log_umount(const char *name, long ret)
+{
+    put("<5>T57: STAGE t61_umount name=");
+    put(name);
+    put(" ret=");
+    number(ret);
+    put(" mounts=");
+    number(t61_mounts);
+    send();
+}
+
+static void t61_cleanup(void)
+{
+    if (t61_apex_mounted) {
+        long ret = call(umount2, "/newroot/apex/com.android.runtime", 0, 0, 0, 0, 0);
+        t61_log_umount("apex", ret);
+        if (!ret) {
+            t61_apex_mounted = 0;
+            if (t61_apex_loop >= 0) {
+                close(t61_apex_loop);
+                t61_apex_loop = -1;
+            }
+            if (t61_apex_backing >= 0) {
+                close(t61_apex_backing);
+                t61_apex_backing = -1;
+            }
+        }
+    } else {
+        if (t61_apex_loop >= 0) {
+            close(t61_apex_loop);
+            t61_apex_loop = -1;
+        }
+        if (t61_apex_backing >= 0) {
+            close(t61_apex_backing);
+            t61_apex_backing = -1;
+        }
+    }
+    if (t61_apex_tmpfs) {
+        long ret = call(umount2, "/newroot/apex", 0, 0, 0, 0, 0);
+        t61_log_umount("apex_tmpfs", ret);
+        if (!ret) t61_apex_tmpfs = 0;
+    }
+    for (int i = (int)(sizeof(t61_root_mounted) / sizeof(t61_root_mounted[0])) - 1; i >= 0; i--) {
+        if (!t61_root_mounted[i]) continue;
+        long ret = call(umount2, t61_targets[i], 0, 0, 0, 0, 0);
+        t61_log_umount(partitions[i].name, ret);
+        if (!ret) {
+            t61_root_mounted[i] = 0;
+            if (t61_mounts > 0) t61_mounts--;
+            if (t61_loop_fds[i] >= 0) {
+                close(t61_loop_fds[i]);
+                t61_loop_fds[i] = -1;
+            }
+        }
+    }
+}
+
+static void t61_canonical_root(void)
+{
+    const long count = (long)(sizeof(partitions) / sizeof(partitions[0]));
+    if (mounted != count || !init_ok) {
+        put("<5>T57: STAGE t61 skipped=1 mounts=");
+        number(mounted);
+        put(" init=");
+        number(init_ok);
+        send();
+        return;
+    }
+    put("<5>T57: STAGE t61_begin mounts=0 apex=0 legacy=");
+    number(mounted);
+    send();
+    int super = open_super();
+    if (super < 0) {
+        put("<5>T57: STAGE t61_super ok=0 err=");
+        number(super);
+        send();
+        return;
+    }
+    t61_mount_root(super);
+    t61_prepare_apex();
+    if (t61_root_mounted[0]) {
+        t61_probe_toybox();
+    } else {
+        put("<5>T61: STAGE t61_probe skipped=1 reason=system_absent mounts=");
+        number(t61_mounts);
+        send();
+    }
+    t61_cleanup();
+    close(super);
+}
+#endif
+
 __attribute__((noreturn, used)) void _start(void)
 {
     long dev = call(mount, "devtmpfs", "/dev", "devtmpfs", 0, 0, 0);
@@ -474,6 +1001,9 @@ __attribute__((noreturn, used)) void _start(void)
     put("<5>T57: DONE mounted="); number(mounted); put(" init="); number(init_ok); send();
 #ifdef T59_ANDROID_FOUNDATIONS
     probe_foundations();
+#endif
+#ifdef T61_CANONICAL_ROOT
+    t61_canonical_root();
 #endif
     log_value("HOLD pid=", pid);
 #ifdef T58_CAPTURE_EXIT
