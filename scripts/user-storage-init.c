@@ -1473,8 +1473,13 @@ static __attribute__((noreturn)) void t61_init_child(void)
     number(ret);
     send();
     long u_dev = call(umount2, "/dev", T61_MNT_DETACH, 0, 0, 0, 0);
+#ifdef T61_INIT_BIG_DEV_TMPFS
+    long m_dev = call(mount, "tmpfs", "/dev", "tmpfs", MS_NOSUID | MS_NOEXEC,
+                      "mode=0755,size=67108864", 0);
+#else
     long m_dev = call(mount, "tmpfs", "/dev", "tmpfs", MS_NOSUID | MS_NOEXEC,
                       "mode=0755,size=1048576", 0);
+#endif
     long n_null = -1, n_zero = -1, n_random = -1, n_urandom = -1, n_kmsg = -1;
     if (!m_dev) {
         n_null = call(mknodat, AT_FDCWD, "/dev/null", S_IFCHR | 0666, 0x103L, 0, 0);
