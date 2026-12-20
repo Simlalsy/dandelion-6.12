@@ -71,6 +71,18 @@ def prepare_image(tmp, machine, image, ramdisk, raddr, cmdline, dtb_path):
         '-device', f'loader,file=ramdisk.gz,addr={raddr:#x},force-raw=on']
 
 
+def build_probe(tmp, headers, source, directories):
+    elf = tmp / 'probe-init'
+    sp.run(['clang', '--target=aarch64-linux-gnu', '-std=gnu11', '-Wall', '-Wextra', '-Werror',
+            '-Os', '-ffreestanding', '-fno-stack-protector', '-fno-pic', '-fno-pie',
+            '-nostdlib', '-static', '-fuse-ld=lld', '-Wl,-e,_start', '-Wl,--build-id=none',
+            '-Wl,-z,max-page-size=4096', '-I', headers, source, '-o', elf], check=True, timeout=30)
+    newc = runpy.run_path(str(Path(__file__).with_name('pack-miniuser-boot.py')))['newc_entry']
+    cpio = b''.join(newc(i, name, 0o040755, 2) for i, name in enumerate(directories, 1))
+    cpio += newc(len(directories) + 1, 'init', 0o100755, 1, elf.read_bytes())
+    return gzip.compress(cpio + newc(0, 'TRAILER!!!', 0, 1), mtime=0)
+
+
 def make_disk(tmp, head, layout, live_audit=False):
     disk = tmp / 'vd.raw'
     with disk.open('xb') as f:

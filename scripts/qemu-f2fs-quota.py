@@ -14,21 +14,8 @@ import tempfile
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 T57 = runpy.run_path(str(HERE / 'qemu-t57.py'))
-newc = runpy.run_path(str(HERE / 'pack-miniuser-boot.py'))['newc_entry']
 VIRT = ['qemu-system-aarch64', '-accel', 'tcg', '-cpu', 'cortex-a53', '-smp', '1',
         '-m', '512M', '-display', 'none', '-nic', 'none', '-no-reboot']
-
-
-def build_probe(tmp, headers):
-    elf = tmp / 'quota-init'
-    sp.run(['clang', '--target=aarch64-linux-gnu', '-std=gnu11', '-Wall', '-Wextra', '-Werror',
-            '-Os', '-ffreestanding', '-fno-stack-protector', '-fno-pic', '-fno-pie',
-            '-nostdlib', '-static', '-fuse-ld=lld', '-Wl,-e,_start', '-Wl,--build-id=none',
-            '-Wl,-z,max-page-size=4096', '-I', headers, HERE / 'qemu-f2fs-quota-init.c', '-o', elf],
-           check=True, timeout=30)
-    cpio = b''.join(newc(i, name, 0o040755, 2) for i, name in enumerate(('dev', 'sys', 'mnt'), 1))
-    cpio += newc(4, 'init', 0o100755, 1, elf.read_bytes()) + newc(0, 'TRAILER!!!', 0, 1)
-    return gzip.compress(cpio, mtime=0)
 
 
 def checkpoint(disk):
@@ -92,7 +79,8 @@ def main():
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix='quota-virt-') as directory:
         tmp = Path(directory)
-        rd = build_probe(tmp, args.headers.resolve())
+        rd = T57['build_probe'](tmp, args.headers.resolve(), HERE / 'qemu-f2fs-quota-init.c',
+                                ('dev', 'sys', 'mnt'))
         baseline, fixed = tmp / 'baseline.raw', tmp / 'fixed.raw'
         with baseline.open('xb') as f:
             f.truncate(128 * 1024 * 1024)
