@@ -930,6 +930,92 @@ static void t61_discover_regular(int root)
     }
 }
 
+#ifdef T61_EXPLODED_APEX
+static const char *const t61_exploded_candidates[] = {
+    "/system/apex/com.android.runtime/bin/linker64",
+    "/system/apex/com.android.runtime/bin/linker",
+    "/system/apex/com.android.runtime/lib64/bionic/libc.so",
+    "/system/apex/com.android.runtime/apex_payload.img",
+    "/system/apex/com.android.runtime/apex_manifest.pb",
+    "/system/apex/com.android.runtime/apex_info.pb",
+};
+
+static void t61_discover_exploded(int root)
+{
+    int fd = call(openat, AT_FDCWD, "/newroot/system/apex/com.android.runtime",
+                  O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, 0, 0, 0);
+    if (fd < 0) {
+        put("<5>T57: DISC exploded err=");
+        number(fd);
+        send();
+    } else {
+        long total = 0, shown = 0, error = 0;
+        for (;;) {
+            long got = call(getdents64, fd, t61_dirbuf, sizeof(t61_dirbuf), 0, 0, 0);
+            if (got < 0) {
+                error = got;
+                break;
+            }
+            if (!got) break;
+            long off = 0;
+            while (off < got) {
+                if (got - off < 20) {
+                    error = -EIO;
+                    break;
+                }
+                struct t61_dirent64 *entry =
+                    (struct t61_dirent64 *)((unsigned char *)t61_dirbuf + off);
+                unsigned int record = entry->d_reclen;
+                if (record < 20 || (long)record > got - off) {
+                    error = -EIO;
+                    break;
+                }
+                long available = (long)record - 19, len = 0;
+                while (len < available && entry->d_name[len]) len++;
+                if (len > 0 && len < available && t61_safe_name(entry->d_name, (int)len)) {
+                    total++;
+                    if (shown < 32) {
+                        put("<5>T57: DISC exploded name=");
+                        put(entry->d_name);
+                        send();
+                        shown++;
+                    }
+                }
+                off += (long)record;
+            }
+            if (error) break;
+        }
+        close(fd);
+        if (error) {
+            put("<5>T57: DISC exploded err=");
+            number(error);
+            send();
+        }
+        put("<5>T57: DISC exploded total=");
+        number(total);
+        put(" shown=");
+        number(shown);
+        send();
+    }
+    for (size_t i = 0; i < sizeof(t61_exploded_candidates) / sizeof(t61_exploded_candidates[0]); i++) {
+        const char *logical = t61_exploded_candidates[i];
+        __u64 bytes = 0;
+        int cfd = t61_open_regular(root, logical + 1, &bytes);
+        put("<5>T57: DISC exploded_reg path=");
+        put(logical);
+        if (cfd >= 0) {
+            put(" ok=1 bytes=");
+            number((long)bytes);
+            close(cfd);
+        } else {
+            put(" ok=0 err=");
+            number(cfd);
+        }
+        send();
+    }
+}
+#endif
+
 static void t61_discover_root(void)
 {
     t61_scan_packages("/newroot/system/apex", 0);
@@ -943,7 +1029,79 @@ static void t61_discover_root(void)
     }
     t61_discover_links(root);
     t61_discover_regular(root);
+#ifdef T61_EXPLODED_APEX
+    t61_discover_exploded(root);
+#endif
     close(root);
+}
+#endif
+
+#ifdef T61_EXPLODED_APEX
+static int t61_mount_exploded_apex(int root)
+{
+    __u64 bytes = 0;
+    int payload = t61_open_regular(root, "system/apex/com.android.runtime/apex_payload.img", &bytes);
+    if (payload >= 0) {
+        long check = t61_check_payload_ext4(payload, 0, bytes);
+        if (!check) {
+            put("<5>T57: DISC exploded payload=1 ext4=1 bytes=");
+            number((long)bytes);
+            send();
+            int loop = open_ro("/dev/loop5");
+            if (loop < 0) {
+                put("<5>T57: DISC exploded payload_loop=0 stage=open err=");
+                number(loop);
+                send();
+            } else {
+                long ret = t61_configure_loop(payload, loop, 0, bytes);
+                if (!ret) ret = t61_verify_loop(loop, 0, bytes);
+                long flags = MS_RDONLY | MS_NODEV | MS_NOSUID | MS_NOATIME;
+                if (!ret) ret = call(mount, "/dev/loop5", "/newroot/apex/com.android.runtime",
+                                     "ext4", flags, "noload", 0);
+                if (!ret) {
+                    t61_apex_loop = loop;
+                    t61_apex_backing = payload;
+                    t61_apex_mounted = 1;
+                    put("<5>T57: STAGE t61_apex mounted=1 source=exploded_loop5 loop=loop5 off=0 bytes=");
+                    number((long)bytes);
+                    put(" magic=ef53 mounts=");
+                    number(t61_mounts);
+                    send();
+                    return 1;
+                }
+                close(loop);
+                put("<5>T57: DISC exploded payload_loop=0 ret=");
+                number(ret);
+                send();
+            }
+        } else {
+            put("<5>T57: DISC exploded payload=1 ext4=0 err=");
+            number(check);
+            send();
+        }
+        close(payload);
+    } else {
+        put("<5>T57: DISC exploded payload=0 err=");
+        number(payload);
+        send();
+    }
+    long ret = call(mount, "/newroot/system/apex/com.android.runtime",
+                    "/newroot/apex/com.android.runtime", 0, MS_BIND, 0, 0);
+    if (ret) {
+        put("<5>T57: DISC exploded bind=0 err=");
+        number(ret);
+        send();
+        return 0;
+    }
+    put("<5>T57: DISC exploded bind=1 source=/system/apex/com.android.runtime");
+    send();
+    t61_apex_loop = -1;
+    t61_apex_backing = -1;
+    t61_apex_mounted = 1;
+    put("<5>T57: STAGE t61_apex mounted=1 source=exploded_bind ro=1 mounts=");
+    number(t61_mounts);
+    send();
+    return 1;
 }
 #endif
 
@@ -981,6 +1139,12 @@ static void t61_prepare_apex(void)
     if (apex < 0) {
         long first_err = apex;
         if (!t61_apex_fallback[0]) {
+#ifdef T61_EXPLODED_APEX
+            if (t61_mount_exploded_apex(root)) {
+                close(root);
+                return;
+            }
+#endif
             close(root);
             t61_log_apex_fail("apex_open_nomatch", first_err);
             return;
