@@ -1,0 +1,114 @@
+diff --git a/drivers/pmdomain/mediatek/mtk-pm-domains.c b/drivers/pmdomain/mediatek/mtk-pm-domains.c
+--- a/drivers/pmdomain/mediatek/mtk-pm-domains.c
++++ b/drivers/pmdomain/mediatek/mtk-pm-domains.c
+@@ -238,6 +238,8 @@
+ 	bool tmp;
+ 	int ret;
+ 
++	dev_info(scpsys->dev, "T55: %s power_on enter\n", pd->data->name);
++
+ 	ret = scpsys_regulator_enable(pd->supply);
+ 	if (ret)
+ 		return ret;
+@@ -245,18 +247,22 @@
+ 	ret = clk_bulk_prepare_enable(pd->num_clks, pd->clks);
+ 	if (ret)
+ 		goto err_reg;
++	dev_info(scpsys->dev, "T55: %s clocks_ready\n", pd->data->name);
+ 
+ 	if (pd->data->ext_buck_iso_offs && MTK_SCPD_CAPS(pd, MTK_SCPD_EXT_BUCK_ISO))
+ 		regmap_clear_bits(scpsys->base, pd->data->ext_buck_iso_offs,
+ 				  pd->data->ext_buck_iso_mask);
+ 
+ 	/* subsys power on */
++	dev_info(scpsys->dev, "T55: %s pwr_set_begin\n", pd->data->name);
+ 	regmap_set_bits(scpsys->base, pd->data->ctl_offs, PWR_ON_BIT);
+ 	regmap_set_bits(scpsys->base, pd->data->ctl_offs, PWR_ON_2ND_BIT);
++	dev_info(scpsys->dev, "T55: %s pwr_set_done\n", pd->data->name);
+ 
+ 	/* wait until PWR_ACK = 1 */
+ 	ret = readx_poll_timeout(scpsys_domain_is_on, pd, tmp, tmp, MTK_POLL_DELAY_US,
+ 				 MTK_POLL_TIMEOUT);
++	dev_info(scpsys->dev, "T55: %s pwr_ack_ret=%d\n", pd->data->name, ret);
+ 	if (ret < 0)
+ 		goto err_pwr_ack;
+ 
+@@ -279,10 +285,12 @@
+ 	ret = scpsys_sram_enable(pd);
+ 	if (ret < 0)
+ 		goto err_disable_subsys_clks;
++	dev_info(scpsys->dev, "T55: %s sram_ready\n", pd->data->name);
+ 
+ 	ret = scpsys_bus_protect_disable(pd);
+ 	if (ret < 0)
+ 		goto err_disable_sram;
++	dev_info(scpsys->dev, "T55: %s power_on done\n", pd->data->name);
+ 
+ 	if (MTK_SCPD_CAPS(pd, MTK_SCPD_STRICT_BUS_PROTECTION)) {
+ 		ret = clk_bulk_prepare_enable(pd->num_subsys_clks,
+@@ -315,13 +323,17 @@
+ 	bool tmp;
+ 	int ret;
+ 
++	dev_info(scpsys->dev, "T55: %s power_off enter\n", pd->data->name);
++
+ 	ret = scpsys_bus_protect_enable(pd);
+ 	if (ret < 0)
+ 		return ret;
++	dev_info(scpsys->dev, "T55: %s bus_protect_done\n", pd->data->name);
+ 
+ 	ret = scpsys_sram_disable(pd);
+ 	if (ret < 0)
+ 		return ret;
++	dev_info(scpsys->dev, "T55: %s sram_off_done\n", pd->data->name);
+ 
+ 	if (pd->data->ext_buck_iso_offs && MTK_SCPD_CAPS(pd, MTK_SCPD_EXT_BUCK_ISO))
+ 		regmap_set_bits(scpsys->base, pd->data->ext_buck_iso_offs,
+@@ -339,6 +351,7 @@
+ 	/* wait until PWR_ACK = 0 */
+ 	ret = readx_poll_timeout(scpsys_domain_is_on, pd, tmp, !tmp, MTK_POLL_DELAY_US,
+ 				 MTK_POLL_TIMEOUT);
++	dev_info(scpsys->dev, "T55: %s power_off ack_ret=%d\n", pd->data->name, ret);
+ 	if (ret < 0)
+ 		return ret;
+ 
+@@ -346,6 +359,7 @@
+ 
+ 	scpsys_regulator_disable(pd->supply);
+ 
++	dev_info(scpsys->dev, "T55: %s power_off done\n", pd->data->name);
+ 	return 0;
+ }
+ 
+@@ -376,6 +390,7 @@
+ 	}
+ 
+ 	domain_data = &scpsys->soc_data->domains_data[id];
++	dev_info(scpsys->dev, "T55: add node %pOF id=%u\n", node, id);
+ 	if (domain_data->sta_mask == 0) {
+ 		dev_err(scpsys->dev, "%pOF: undefined domain id %d\n", node, id);
+ 		return ERR_PTR(-EINVAL);
+@@ -519,6 +534,7 @@
+ 		pm_genpd_init(&pd->genpd, NULL, false);
+ 
+ 	scpsys->domains[id] = &pd->genpd;
++	dev_info(scpsys->dev, "T55: added %s\n", pd->genpd.name);
+ 
+ 	return scpsys->pd_data.domains[id];
+ 
+@@ -672,6 +688,7 @@
+ 	struct scpsys *scpsys;
+ 	int ret;
+ 
++	dev_info(dev, "T55: scpsys probe start\n");
+ 	soc = of_device_get_match_data(&pdev->dev);
+ 	if (!soc) {
+ 		dev_err(&pdev->dev, "no power controller data\n");
+@@ -729,6 +746,7 @@
+ 		goto err_cleanup_domains;
+ 	}
+ 
++	dev_info(dev, "T55: scpsys provider added\n");
+ 	return 0;
+ 
+ err_cleanup_domains:
