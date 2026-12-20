@@ -1768,14 +1768,13 @@ static __attribute__((noreturn)) void t61_init_child(void)
     number(m_mnt);
     send();
 #endif
-#if defined(T61_MNT_VENDOR_DIRS) && defined(T61_INIT_MNT_TMPFS)
+#if defined(T61_VENDOR_MNT_DIRS) && defined(T61_INIT_MNT_TMPFS)
     if (!m_mnt) {
         static const struct {
             const char *path;
             long mode;
         } t61t_dirs[] = {
             {"/mnt/vendor", 0755},
-            {"/mnt/product", 0755},
             {"/mnt/vendor/protect_f", 0771},
             {"/mnt/vendor/protect_s", 0771},
             {"/mnt/vendor/nvdata", 0771},
@@ -1790,7 +1789,7 @@ static __attribute__((noreturn)) void t61_init_child(void)
                 chmod_ret = call(fchmodat, AT_FDCWD, t61t_dirs[i].path, t61t_dirs[i].mode, 0, 0, 0);
                 if (!chmod_ret) t61t_ok++;
             }
-            put("<5>T61T: MNTDIR path=");
+            put("<5>T61T: VENDOR_MKDIR path=");
             put(t61t_dirs[i].path);
             put(" mode=");
             number(t61t_dirs[i].mode);
@@ -1800,12 +1799,12 @@ static __attribute__((noreturn)) void t61_init_child(void)
             number(chmod_ret);
             send();
         }
-        put("<5>T61T: MNTDIRS ok=");
+        put("<5>T61T: VENDOR_DIRS ok=");
         number(t61t_ok);
-        put(" expected=7");
+        put(" expected=6");
         send();
     } else {
-        put("<5>T61T: MNTDIRS skipped mount=");
+        put("<5>T61T: VENDOR_DIRS skipped mount=");
         number(m_mnt);
         send();
     }
