@@ -229,6 +229,48 @@ static void probe(int fd)
     for (size_t i = 0; i < count; i++) if (!probe_extent(fd, &partitions[i])) break;
 }
 
+#ifdef T59_ANDROID_FOUNDATIONS
+static int node_exists(const char *path)
+{
+    struct statx st;
+    return !call(statx, AT_FDCWD, path, 0, STATX_TYPE, &st, 0);
+}
+
+static void probe_foundations(void)
+{
+    long ret = call(mkdirat, AT_FDCWD, "/binderfs", 0700, 0, 0, 0);
+    if (!ret) ret = call(mount, "binder", "/binderfs", "binder", MS_NOSUID | MS_NODEV | MS_NOEXEC, 0, 0);
+    if (ret) {
+        put("<5>T57: FOUNDATION binderfs=0 ret="); number(ret); send();
+    } else {
+        put("<5>T57: FOUNDATION binderfs=1 control="); number(node_exists("/binderfs/binder-control"));
+        put(" binder="); number(node_exists("/binderfs/binder"));
+        put(" hwbinder="); number(node_exists("/binderfs/hwbinder"));
+        put(" vndbinder="); number(node_exists("/binderfs/vndbinder")); send();
+        ret = call(umount2, "/binderfs", 0, 0, 0, 0, 0);
+        if (ret) { put("<5>T57: FOUNDATION binderfs_unmount ret="); number(ret); send(); }
+    }
+
+    ret = call(mkdirat, AT_FDCWD, "/selinuxfs", 0700, 0, 0, 0);
+    if (!ret) ret = call(mount, "selinuxfs", "/selinuxfs", "selinuxfs", 0, 0, 0);
+    if (ret) {
+        put("<5>T57: FOUNDATION selinuxfs=0 ret="); number(ret); send();
+    } else {
+        unsigned char value = 0;
+        int fd = open_ro("/selinuxfs/enforce");
+        long got = fd < 0 ? fd : call(read, fd, &value, 1, 0, 0, 0);
+        if (fd >= 0) close(fd);
+        put("<5>T57: FOUNDATION selinuxfs=1 enforce=");
+        if (got == 1 && (value == '0' || value == '1')) number(value - '0');
+        else number(-1);
+        send();
+        ret = call(umount2, "/selinuxfs", 0, 0, 0, 0, 0);
+        if (ret) { put("<5>T57: FOUNDATION selinuxfs_unmount ret="); number(ret); send(); }
+    }
+    put("<5>T57: FOUNDATION dm_control="); number(node_exists("/dev/mapper/control")); send();
+}
+#endif
+
 __attribute__((noreturn, used)) void _start(void)
 {
     long dev = call(mount, "devtmpfs", "/dev", "devtmpfs", 0, 0, 0);
@@ -251,6 +293,9 @@ __attribute__((noreturn, used)) void _start(void)
         reject("setup", -1);
     }
     put("<5>T57: DONE mounted="); number(mounted); put(" init="); number(init_ok); send();
+#ifdef T59_ANDROID_FOUNDATIONS
+    probe_foundations();
+#endif
     log_value("HOLD pid=", pid);
 #ifdef T58_CAPTURE_EXIT
     delay(2, 0);

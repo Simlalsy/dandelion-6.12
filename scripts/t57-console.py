@@ -33,7 +33,11 @@ def main():
     ap.add_argument('expdb', type=Path)
     ap.add_argument('--save-local', type=Path, help='new private console file, may contain identifiers')
     ap.add_argument('--capture-exit', action='store_true', help='require T57 DONE/HOLD then an intentional PID 1 exit panic')
+    ap.add_argument('--android-foundations', action='store_true',
+                    help='require T59 binderfs, permissive SELinux and Device Mapper control evidence')
     args = ap.parse_args()
+    if args.android_foundations and not args.capture_exit:
+        ap.error('--android-foundations requires --capture-exit')
     log = console(args.expdb.read_bytes())
     if args.save_local:
         with args.save_local.open('xb') as f:
@@ -61,7 +65,11 @@ def main():
         if not any(re.fullmatch(b'MOUNT ' + name + rb' ro=1 bytes=[1-9][0-9]*', m) for m in markers):
             raise SystemExit('missing read-only mount evidence for ' + name.decode())
         expected.append(b'UMOUNT ' + name + b' ret=0')
-    expected += [b'INIT elf64=1', b'DONE mounted=5 init=1', b'HOLD pid=1']
+    expected += [b'INIT elf64=1', b'DONE mounted=5 init=1']
+    if args.android_foundations:
+        expected += [b'FOUNDATION binderfs=1 control=1 binder=1 hwbinder=1 vndbinder=1',
+                     b'FOUNDATION selinuxfs=1 enforce=0', b'FOUNDATION dm_control=1']
+    expected.append(b'HOLD pid=1')
     if args.capture_exit:
         expected.append(b'EXIT pid1 reason=diagnostic-complete after_s=2')
     else:
@@ -70,7 +78,8 @@ def main():
         if markers.count(token) != 1:
             raise SystemExit('missing or ambiguous evidence: ' + token.decode())
     if args.capture_exit:
-        print('PASS: five read-only mounts and unmounts, Android init header, intentional PID 1 exit for evidence')
+        suffix = ', T59 Binder/SELinux/Device Mapper foundations' if args.android_foundations else ''
+        print('PASS: five read-only mounts and unmounts, Android init header, intentional PID 1 exit for evidence' + suffix)
     else:
         print('PASS: five read-only mounts and unmounts, Android init header, resident PID 1')
 

@@ -88,7 +88,7 @@ def make_disk(tmp, head, layout):
     return disk
 
 
-def check_log(log, reject, capture_exit=False):
+def check_log(log, reject, capture_exit=False, foundations=False):
     for fault in FATAL:
         if capture_exit and fault == 'Kernel panic':
             panics = [line for line in log.splitlines() if 'Kernel panic' in line]
@@ -110,6 +110,9 @@ def check_log(log, reject, capture_exit=False):
                 expected += ['T57: INIT elf64=1', 'T57: INIT rc=1']
             expected += [f'T57: FILE {name} build.prop=1', f'T57: UMOUNT {name} ret=0']
         expected.append('T57: DONE mounted=5 init=1')
+    if foundations:
+        expected += ['T57: FOUNDATION binderfs=1 control=1 binder=1 hwbinder=1 vndbinder=1',
+                     'T57: FOUNDATION selinuxfs=1 enforce=0', 'T57: FOUNDATION dm_control=1']
     expected += ['T57: HOLD pid=1']
     if capture_exit:
         expected += ['T57: EXIT pid1 reason=diagnostic-complete after_s=2', PANIC]
@@ -125,7 +128,7 @@ def check_log(log, reject, capture_exit=False):
         pos = index + len(marker)
 
 
-def run_case(tmp, cmd, reject=None, capture_exit=False):
+def run_case(tmp, cmd, reject=None, capture_exit=False, foundations=False):
     serial = tmp / 'serial.log'
     serial.write_bytes(b'')
     label = reject or 'clean'
@@ -149,14 +152,15 @@ def run_case(tmp, cmd, reject=None, capture_exit=False):
                 vm.terminate()
     log = serial.read_text(errors='replace')
     try:
-        check_log(log, reject, capture_exit)
+        check_log(log, reject, capture_exit, foundations)
     except ValueError as exc:
         lines = log.splitlines()
         relevant = [s for s in lines if 'T57:' in s or any(f in s for f in FATAL)]
         tail = '\n'.join(s[:200] for s in (relevant or lines)[-10:])
         raise ValueError(f'{label}: {exc}\n{tail}') from exc
     if capture_exit:
-        print(f'PASS capture-exit {label}: mounted={0 if reject else 5} init={int(not reject)} HOLD EXIT PANIC', flush=True)
+        suffix = ' FOUNDATIONS' if foundations else ''
+        print(f'PASS capture-exit {label}: mounted={0 if reject else 5} init={int(not reject)} HOLD EXIT PANIC{suffix}', flush=True)
     else:
         print(f'PASS {label}: mounted={0 if reject else 5} init={int(not reject)} HOLD ALIVE', flush=True)
 
@@ -166,7 +170,11 @@ def main():
     parser.add_argument('boot', type=Path)
     parser.add_argument('head', type=Path)
     parser.add_argument('--capture-exit', action='store_true', help='require DONE/HOLD then the expected PID 1 exit panic')
+    parser.add_argument('--android-foundations', action='store_true',
+                        help='require T59 binderfs, permissive SELinux and Device Mapper control checks')
     args = parser.parse_args()
+    if args.android_foundations and not args.capture_exit:
+        parser.error('--android-foundations requires --capture-exit')
     boot, head = args.boot.read_bytes(), args.head.read_bytes()
     layout = parse_layout(head)
     machine = ['qemu-system-aarch64', '-accel', 'tcg', '-cpu', 'cortex-a53', '-smp', '1',
@@ -175,11 +183,12 @@ def main():
         tmp = Path(directory)
         cmd = prepare_boot(tmp, machine, boot)
         disk = make_disk(tmp, head, layout)
-        run_case(tmp, cmd + DISK, capture_exit=args.capture_exit)
+        options = dict(capture_exit=args.capture_exit, foundations=args.android_foundations)
+        run_case(tmp, cmd + DISK, **options)
         with disk.open('r+b', buffering=0) as f:
             f.seek(MIB + BACKUP)
             f.write(bytes([head[BACKUP] ^ 1]))
-            run_case(tmp, cmd + DISK, 'metadata', capture_exit=args.capture_exit)
+            run_case(tmp, cmd + DISK, 'metadata', **options)
             f.seek(MIB + BACKUP)
             f.write(head[BACKUP:BACKUP + 1])
             flags = MIB + layout['system'][0] + 1024 + 96
@@ -187,8 +196,8 @@ def main():
             incompat = f.read(1)[0]
             f.seek(flags)
             f.write(bytes([incompat | 4]))
-        run_case(tmp, cmd + DISK, 'ext4', capture_exit=args.capture_exit)
-        run_case(tmp, cmd, 'device', capture_exit=args.capture_exit)
+        run_case(tmp, cmd + DISK, 'ext4', **options)
+        run_case(tmp, cmd, 'device', **options)
 
 
 if __name__ == '__main__':
