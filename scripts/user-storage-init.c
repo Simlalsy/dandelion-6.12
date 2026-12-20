@@ -1768,6 +1768,48 @@ static __attribute__((noreturn)) void t61_init_child(void)
     number(m_mnt);
     send();
 #endif
+#if defined(T61_MNT_VENDOR_DIRS) && defined(T61_INIT_MNT_TMPFS)
+    if (!m_mnt) {
+        static const struct {
+            const char *path;
+            long mode;
+        } t61t_dirs[] = {
+            {"/mnt/vendor", 0755},
+            {"/mnt/product", 0755},
+            {"/mnt/vendor/protect_f", 0771},
+            {"/mnt/vendor/protect_s", 0771},
+            {"/mnt/vendor/nvdata", 0771},
+            {"/mnt/vendor/nvcfg", 0771},
+            {"/mnt/vendor/persist", 0771},
+        };
+        long t61t_ok = 0;
+        for (size_t i = 0; i < sizeof(t61t_dirs) / sizeof(t61t_dirs[0]); i++) {
+            long r = call(mkdirat, AT_FDCWD, t61t_dirs[i].path, t61t_dirs[i].mode, 0, 0, 0);
+            long chmod_ret = -1;
+            if (!r) {
+                chmod_ret = call(fchmodat, AT_FDCWD, t61t_dirs[i].path, t61t_dirs[i].mode, 0, 0, 0);
+                if (!chmod_ret) t61t_ok++;
+            }
+            put("<5>T61T: MNTDIR path=");
+            put(t61t_dirs[i].path);
+            put(" mode=");
+            number(t61t_dirs[i].mode);
+            put(" ret=");
+            number(r);
+            put(" chmod=");
+            number(chmod_ret);
+            send();
+        }
+        put("<5>T61T: MNTDIRS ok=");
+        number(t61t_ok);
+        put(" expected=7");
+        send();
+    } else {
+        put("<5>T61T: MNTDIRS skipped mount=");
+        number(m_mnt);
+        send();
+    }
+#endif
 #ifdef T61_INIT_SELINUXFS
     long m_selinux = call(mount, "selinuxfs", "/sys/fs/selinux", "selinuxfs", 0, 0, 0);
     put("<5>T61J: MOUNT source=selinuxfs target=/sys/fs/selinux ret=");
