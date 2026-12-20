@@ -482,7 +482,9 @@ static char *const t61_envp[] = {
 #define T61_SIGKILL 9L
 #define T61_WNOHANG 1
 #define T61_MNT_DETACH 2
-#ifdef T61_INIT_SELINUX_SETUP
+#if defined(T61_INIT_SELINUX_SETUP) && defined(T61_DIAG_WINDOW_23S)
+#define T61_INIT_WAIT_ROUNDS 230
+#elif defined(T61_INIT_SELINUX_SETUP)
 #define T61_INIT_WAIT_ROUNDS 150
 #else
 #define T61_INIT_WAIT_ROUNDS 100
@@ -1846,7 +1848,11 @@ static void t61_probe_init_child(void)
     __builtin_unreachable();
 #endif
 #ifdef T61_INIT_SELINUX_SETUP
+#ifdef T61_DIAG_WINDOW_23S
+    put("<5>T61I: MODE selinux_setup wait_rounds=230 timeout_ms=23000");
+#else
     put("<5>T61I: MODE selinux_setup wait_rounds=150 timeout_ms=15000");
+#endif
     send();
 #endif
     unsigned long top = (unsigned long)(t61_child_stack + sizeof(t61_child_stack));
