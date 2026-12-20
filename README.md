@@ -1,6 +1,6 @@
 # dandelion-6.12
 
-> **T62 第二轮离线适配：** TEEI300 经最小机械 API 适配后，独立实验树 26 个对象全部编译成功并归档 `built-in.a`，补丁 [t62-teei-port-r2.patch](patches/t62-teei-port-r2.patch) 已归档；但尚未全内核链接，已知与上游 TEE 有 6 个重名导出，TEEC 内核路径仅恢复编译、语义有风险，未生成可加载驱动或刷机。详见 [TEEI 对象编译通过与链接风险](docs/53-teei-300-object-compile-success-and-link-risks.md)。
+> **T62 第三阶段离线构建：** 独立实验树中 TEEI300 在排除上游通用 TEE 对象、关闭依赖它的跨平台消费者后，真实完成全内核链接并生成 `#73` `vmlinux/Image.gz`，静态 DTB/gzip 校验通过，含 TEEI/TZ/isee 等符号；仍**未打包、未 QEMU/真机运行**，TEEC 内核语义及共享内存/SMC 风险未解。详见 [TEEI 全内核链接与隔离](docs/54-teei-full-kernel-link-with-upstream-tee-isolation.md)。
 
 **将 Redmi 9A（`dandelion`，MediaTek MT6762G）的内核从厂商 Linux 4.19 移植到 AOSP ACK Linux 6.12。**
 
