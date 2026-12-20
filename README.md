@@ -1,6 +1,6 @@
 # dandelion-6.12
 
-> **T62 第三阶段离线构建：** 独立实验树中 TEEI300 在排除上游通用 TEE 对象、关闭依赖它的跨平台消费者后，真实完成全内核链接并生成 `#73` `vmlinux/Image.gz`，静态 DTB/gzip 校验通过，含 TEEI/TZ/isee 等符号；仍**未打包、未 QEMU/真机运行**，TEEC 内核语义及共享内存/SMC 风险未解。详见 [TEEI 全内核链接与隔离](docs/54-teei-full-kernel-link-with-upstream-tee-isolation.md)。
+> **T62 离线 QEMU 冒烟：** TEEI300 `#73` 实验内核在 QEMU virt 到达受控诊断用户态，clean/损坏元数据/坏 ext4/无块设备四组检查全部通过；缺 Microtrust DT 时 Soter 报缺少 reserved-memory 后安全失败。此为 QEMU-only 私有包，非真机候选；尚无 `/dev/isee_tee*`、TA/SMC/FBE 实证，用户态触发后的 SMC 永久等待风险未解。详见 [TEEI 无平台DT的QEMU冒烟与静态风险](docs/55-teei-qemu-smoke-without-microtrust-dt.md)。
 
 **将 Redmi 9A（`dandelion`，MediaTek MT6762G）的内核从厂商 Linux 4.19 移植到 AOSP ACK Linux 6.12。**
 
