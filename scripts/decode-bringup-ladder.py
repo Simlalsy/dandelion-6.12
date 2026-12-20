@@ -27,13 +27,13 @@ MILESTONES = {
 LEVELS = ('pure', 'core', 'postcore', 'arch', 'subsys', 'fs', 'device', 'late')
 
 
-def payload(raw):
+def payload(raw, capacity=65536):
     if not raw.startswith(b'DBGC'):
         return raw
     if len(raw) < 12:
         raise ValueError('truncated DBGC header')
     start, size = unpack_from('<II', raw, 4)
-    if start > size or size > min(len(raw), 65536) - 12:
+    if start > size or size > min(len(raw), capacity) - 12:
         raise ValueError('invalid DBGC start or size')
     ring = raw[12:12 + size]
     return ring[start:] + ring[:start]
