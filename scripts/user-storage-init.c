@@ -1685,6 +1685,53 @@ static __attribute__((noreturn)) void t61_init_child(void)
         number(pty_fd);
         send();
 #endif
+#ifdef T61_BYNAME_NODES
+        static const char *const t61s_dirs[] = {
+            "/dev/block",
+            "/dev/block/platform",
+            "/dev/block/platform/bootdevice",
+            "/dev/block/platform/bootdevice/by-name",
+        };
+        static const struct {
+            const char *target;
+            const char *link;
+        } t61s_links[] = {
+            {"/dev/block/mmcblk0p13", "/dev/block/platform/bootdevice/by-name/md_udc"},
+            {"/dev/block/mmcblk0p40", "/dev/block/platform/bootdevice/by-name/cache"},
+            {"/dev/block/mmcblk0p15", "/dev/block/platform/bootdevice/by-name/protect1"},
+            {"/dev/block/mmcblk0p16", "/dev/block/platform/bootdevice/by-name/protect2"},
+            {"/dev/block/mmcblk0p12", "/dev/block/platform/bootdevice/by-name/nvdata"},
+            {"/dev/block/mmcblk0p11", "/dev/block/platform/bootdevice/by-name/nvcfg"},
+            {"/dev/block/mmcblk0p18", "/dev/block/platform/bootdevice/by-name/persist"},
+        };
+        long t61s_dirs_ok = 0, t61s_links_ok = 0;
+        for (size_t i = 0; i < sizeof(t61s_dirs) / sizeof(t61s_dirs[0]); i++) {
+            long r = call(mkdirat, AT_FDCWD, t61s_dirs[i], 0755, 0, 0, 0);
+            if (!r) t61s_dirs_ok++;
+            put("<5>T61S: BYNAME MKDIR path=");
+            put(t61s_dirs[i]);
+            put(" ret=");
+            number(r);
+            send();
+        }
+        for (size_t i = 0; i < sizeof(t61s_links) / sizeof(t61s_links[0]); i++) {
+            long r = call(symlinkat, t61s_links[i].target, AT_FDCWD, t61s_links[i].link, 0, 0, 0);
+            if (!r) t61s_links_ok++;
+            put("<5>T61S: BYNAME SYMLINK path=");
+            put(t61s_links[i].link);
+            put(" target=");
+            put(t61s_links[i].target);
+            put(" ret=");
+            number(r);
+            send();
+        }
+        put("<5>T61S: BYNAME dirs_ok=");
+        number(t61s_dirs_ok);
+        put(" links_ok=");
+        number(t61s_links_ok);
+        put(" expected=7");
+        send();
+#endif
     }
     put("<5>T61E: DEV umount=");
     number(u_dev);
