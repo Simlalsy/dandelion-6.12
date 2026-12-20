@@ -1525,6 +1525,14 @@ static __attribute__((noreturn)) void t61_init_child(void)
     put(" mount=");
     number(m_proc);
     send();
+#ifdef T61_INIT_MNT_TMPFS
+    long m_mnt = call(mount, "tmpfs", "/mnt", "tmpfs",
+                      MS_NOEXEC | MS_NOSUID | MS_NODEV,
+                      "mode=0755,uid=0,gid=1000,size=67108864", 0);
+    put("<5>T61H: MNT path=/mnt flags=nodev_noexec_nosuid size=67108864 ret=");
+    number(m_mnt);
+    send();
+#endif
     put("<5>T61E: EXEC name=init pid=");
     number(pid);
     send();
