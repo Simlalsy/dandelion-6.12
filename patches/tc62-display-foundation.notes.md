@@ -11,7 +11,7 @@ Source slice: Rabbit R1 `haretic/android-kernel-mt6765-rabbitr1` at `61713405a` 
 
 ## Offline verification
 
-Private tree: `/root/src/ack-6.12-display` (copy of ACK; original `/root/src/ack-6.12-t48` not modified). Ubuntu 24.04, Clang 18.1.3, `ARCH=arm64 LLVM=1`, `CONFIG_WERROR=y`. Existing private `.config` already had the values in `tc62-display-foundation.config`; no config was committed to the kernel tree.
+Private disposable copy of ACK; the original bring-up source tree was not modified. Ubuntu 24.04, Clang 18.1.3, `ARCH=arm64 LLVM=1`, `CONFIG_WERROR=y`. Existing private `.config` already had the values in `tc62-display-foundation.config`; no config was committed to the kernel tree.
 
 Compiled successfully with `make ARCH=arm64 LLVM=1 -j16` and explicit targets:
 
