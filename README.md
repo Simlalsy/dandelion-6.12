@@ -1,5 +1,13 @@
 # dandelion-6.12
 
+## T58 · 真机只读挂载五个 Android 分区 / Five read-only mounts on hardware
+
+**2026-12-20，[T58 真机测试通过](docs/29-t58-hardware-result.md)。** Redmi 9A 上的 Linux 6.12 从真实 `super` 依次只读挂载 `system`、`vendor`、`product`、`system_ext`、`odm`，五次卸载均成功。诊断 PID 1 确认 `system/bin/init` 的 AArch64 ELF64 文件头符合预期，并读到 `init.rc` 的首字节。Android init 和 zygote 均未运行，AVB、dm-verity 和显示仍待验证。
+
+[T58 取证变体](docs/28-t58-evidence-capture.md)沿用 T56 的 #68 内核和 T57 的检查代码。新 LK 记录中的 4,242 B ramdisk 与候选匹配。活动控制台记录了 `DONE mounted=5 init=1` 和 `HOLD`，约 2 秒后 PID 1 主动退出，触发预期的 panic。用户在场手动恢复后，已取证并还原原厂 boot，保护分区摘要核对通过。看门狗复位可能引起重复启动，后续真机测试需重新授权。
+
+T58 mounted and unmounted all five Android logical partitions read-only on a Redmi 9A and checked the init ELF header without executing it. PID 1 exited deliberately to preserve evidence. The original boot partition was restored after manual recovery.
+
 ## T57 · 只读 Android 存储探针 / Read-only Android storage probe
 
 **离线验收通过；真机执行证据未证实。** [T57 真机尝试](docs/27-t57-hardware-attempt.md) 只进行了一次单独授权的写入和启动。写入与回读正确，随后工具在 recovery 重新看到设备并成功取证；但取回的控制台与上次 T56 逐字节相同，没有本轮标记，因此不能宣称手机上的挂载或驻留已成功。设备已还原原厂 boot，最终哈希通过复核。T57 沿用 T56 的 #68 内核、两份设备树和启动参数。只替换诊断 ramdisk，并更新对应的长度和镜像 ID。恢复环境只读检查确认这台非 A/B 设备的 `super` 为 4.5 GiB，slot 0 的主备元数据一致，五个目标分区均为单段 ext4。slot 1 的内容不同，探针不使用它。
@@ -8,7 +16,7 @@
 
 [QEMU 回归](scripts/qemu-t57.py) 使用临时的 ARM64 Image 副本切换到 virt 设备树，直接加载候选中的 ramdisk。虚拟磁盘使用已核验的 LP 布局和合成的 ext4 文件。正常组验证五次挂载和卸载、模拟的 AArch64 init 头、init.rc、五个 build.prop 以及第 2、35 秒的存活标记。损坏备份元数据、ext4 需要日志恢复和缺盘三组均零挂载，并在第 2 秒仍有存活标记。四组均通过。手机上的硬件看门狗行为需单独验证。
 
-**取证变体 T58：** 为区分“驻留日志未保留”和“T57 探针没有实际运行”，[T58 取证退出变体](docs/28-t58-evidence-capture.md) 复用完全相同的只读检查，通过编译期开关让 PID 1 在打印 `DONE`、`HOLD` 并等待 2 秒后主动退出，用已知的内核 panic／看门狗路径强制留下新证据。T57 常驻 ELF 重编后 SHA-256 不变，默认 QEMU 四组仍通过；T58 ELF 在 QEMU 中正常组完成五挂载后退出、三个异常组零挂载后退出，四组均通过。T58 候选 `out/boot-t58-system-ro-capture.img` 尚未获真机授权，需要现场手动恢复。详见 [T56 真机结果](docs/26-t56-hardware-result.md)。
+[T58 取证变体](docs/28-t58-evidence-capture.md)只改变了检查结束后的行为。T57 常驻 ELF 重编后 SHA-256 不变，两种模式的四组 QEMU 验收均通过。[T58 真机结果](docs/29-t58-hardware-result.md)验证了共用探针的读盘能力，T57 常驻模式的真机表现仍待确认。
 
 <details>
 <summary>离线复现与取证 / Reproduction and evidence</summary>
