@@ -1,0 +1,26 @@
+diff --git a/arch/arm64/boot/dts/mediatek/mt6765.dtsi b/arch/arm64/boot/dts/mediatek/mt6765.dtsi
+index 2c20c46..3dd8fb1 100755
+--- a/arch/arm64/boot/dts/mediatek/mt6765.dtsi
++++ b/arch/arm64/boot/dts/mediatek/mt6765.dtsi
+@@ -562,11 +562,13 @@
+ 
+ 				power-domain@MT6765_POWER_DOMAIN_MD1 {
+ 					reg = <MT6765_POWER_DOMAIN_MD1>;
++					mediatek,infracfg = <&infracfg>;
+ 					#power-domain-cells = <0>;
+ 				};
+ 
+ 				power-domain@MT6765_POWER_DOMAIN_CONN {
+ 					reg = <MT6765_POWER_DOMAIN_CONN>;
++					mediatek,infracfg = <&infracfg>;
+ 					#power-domain-cells = <0>;
+ 				};
+ 
+@@ -635,6 +637,7 @@
+ 
+ 					power-domain@MT6765_POWER_DOMAIN_MFG {
+ 						reg = <MT6765_POWER_DOMAIN_MFG>;
++						mediatek,infracfg = <&infracfg>;
+ 						#address-cells = <1>;
+ 						#size-cells = <0>;
+ 						#power-domain-cells = <1>;
