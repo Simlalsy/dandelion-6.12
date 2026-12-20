@@ -594,7 +594,14 @@ static void t61_mount_one(int super, size_t index)
         close(loop);
         return;
     }
+#ifdef T61_INIT_ALLOW_SUID
+    long flags = MS_RDONLY | MS_NODEV | MS_NOATIME;
+    if (index != 0) flags |= MS_NOSUID;
+#elif defined(T62_REAL_INIT_HANDOFF)
+    long flags = MS_RDONLY | MS_NODEV | MS_NOATIME;
+#else
     long flags = MS_RDONLY | MS_NODEV | MS_NOSUID | MS_NOATIME;
+#endif
     ret = call(mount, loop_path, target, "ext4", flags, "noload", 0);
     if (ret) {
         t61_log_mount(0, part, loop_path, t61_mounts, "mount", ret, 0);
@@ -1085,7 +1092,11 @@ static int t61_mount_exploded_apex(int root)
             } else {
                 long ret = t61_configure_loop(payload, loop, 0, bytes);
                 if (!ret) ret = t61_verify_loop(loop, 0, bytes);
+#ifdef T62_REAL_INIT_HANDOFF
+                long flags = MS_RDONLY | MS_NODEV | MS_NOATIME;
+#else
                 long flags = MS_RDONLY | MS_NODEV | MS_NOSUID | MS_NOATIME;
+#endif
                 if (!ret) ret = call(mount, "/dev/loop5", "/newroot/apex/com.android.runtime",
                                      "ext4", flags, "noload", 0);
                 if (!ret) {
@@ -1444,6 +1455,86 @@ static long t61_raw_clone_ns(void (*entry)(void), void *stack_top, long flags)
     return x0;
 }
 
+#ifdef T61_INIT_ALLOW_SUID
+static int t61k_opt_has(const char *opts, long len, const char *wanted)
+{
+    long p = 0;
+    while (p < len) {
+        long e = p;
+        while (e < len && opts[e] != ',') e++;
+        int i = 0;
+        while (wanted[i] && p + i < e && opts[p + i] == wanted[i]) i++;
+        if (!wanted[i] && p + i == e) return 1;
+        p = e + 1;
+    }
+    return 0;
+}
+
+static void t61k_log_root_mountinfo(void)
+{
+    static char buf[4096];
+    int fd = call(openat, AT_FDCWD, "/proc/self/mountinfo", O_RDONLY | O_CLOEXEC, 0, 0, 0);
+    if (fd < 0) {
+        put("<5>T61K: MOUNTINFO open_err=");
+        number(fd);
+        send();
+        return;
+    }
+    long n = call(read, fd, buf, sizeof(buf) - 1, 0, 0, 0);
+    close(fd);
+    if (n <= 0) {
+        put("<5>T61K: MOUNTINFO read_ret=");
+        number(n);
+        send();
+        return;
+    }
+    buf[n] = 0;
+    long i = 0;
+    while (i < n) {
+        long start = i;
+        while (i < n && buf[i] != '\n') i++;
+        long end = i;
+        if (i < n) i++;
+        long p = start;
+        int field = 1;
+        while (field < 5) {
+            while (p < end && buf[p] != ' ') p++;
+            if (p >= end) break;
+            p++;
+            field++;
+        }
+        if (field != 5 || p >= end) continue;
+        long f5s = p;
+        while (p < end && buf[p] != ' ') p++;
+        long f5e = p;
+        if (f5e - f5s != 1 || buf[f5s] != '/' || p >= end) continue;
+        p++;
+        long f6s = p;
+        while (p < end && buf[p] != ' ') p++;
+        long f6e = p;
+        char opts[96];
+        long olen = f6e - f6s;
+        if (olen > (long)sizeof(opts) - 1) olen = (long)sizeof(opts) - 1;
+        for (long j = 0; j < olen; j++) opts[j] = buf[f6s + j];
+        opts[olen] = 0;
+        put("<5>T61K: MOUNTINFO root_opts=");
+        put(opts);
+        put(" nosuid=");
+        number(t61k_opt_has(opts, olen, "nosuid"));
+        put(" ro=");
+        number(t61k_opt_has(opts, olen, "ro"));
+        put(" nodev=");
+        number(t61k_opt_has(opts, olen, "nodev"));
+        put(" noexec=");
+        number(t61k_opt_has(opts, olen, "noexec"));
+        send();
+        return;
+    }
+    put("<5>T61K: MOUNTINFO root_not_found");
+    send();
+}
+#endif
+
 static __attribute__((noreturn)) void t61_init_child(void)
 {
     long dup_out = call(dup3, kmsg, 1, 0, 0, 0, 0);
@@ -1549,6 +1640,13 @@ static __attribute__((noreturn)) void t61_init_child(void)
     number(m_selinux < 0 ? -m_selinux : 0);
     send();
 #endif
+#ifdef T61_INIT_ALLOW_SUID
+    long nnp = call(prctl, 39, 0, 0, 0, 0, 0);
+    put("<5>T61K: PR_GET_NO_NEW_PRIVS=");
+    number(nnp);
+    send();
+    t61k_log_root_mountinfo();
+#endif
     put("<5>T61E: EXEC name=init pid=");
     number(pid);
     send();
@@ -1582,6 +1680,19 @@ static void t61_log_init_status(const char *tag, long pid, int status, long wait
 
 static void t61_probe_init_child(void)
 {
+#ifdef T61_INIT_ALLOW_SUID
+    put("<5>T61K: MODE allow_suid system_nosuid=0 ro=1 nodev=1");
+    send();
+#endif
+#ifdef T62_REAL_INIT_HANDOFF
+    long handoff_pid = call(getpid, 0, 0, 0, 0, 0, 0);
+    put("<5>T62: HANDOFF global_pid=");
+    number(handoff_pid);
+    put(" root_nosuid=0 ro=1 nodev=1");
+    send();
+    t61_init_child();
+    __builtin_unreachable();
+#endif
 #ifdef T61_INIT_SELINUX_SETUP
     put("<5>T61I: MODE selinux_setup wait_rounds=150 timeout_ms=15000");
     send();
