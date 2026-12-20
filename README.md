@@ -8,18 +8,18 @@
 
 ## 当前状态
 
-> **T60 当前手机只读审计通过（2026-12-20）：** 沿用 T59 `#69` 内核，以新 ramdisk 和自写只读 PID 1 直接审计当前手机实际挂载的 `system`、`vendor`。实机 `system/bin/init` 为 **2,483,928 B 的动态 ELF64 AArch64（ET_DYN、bootstrap linker 族）**；数值属性为 **Android 13 / SDK 33**；平台与厂商 SELinux 策略/上下文、厂商 `init` 配置及多个基础库在严格 `openat2` 下可直接读取。用户纠正：“当前系统并不是原厂，请以当前系统为准。”报告只以当前实机挂载数据为依据。详见 **[T60 当前手机只读审计](docs/31-t60-live-android-audit.md)**。
+> **T61 真机部分成功（2026-12-20）：** 在 `#69` 内核上，自写只读 PID 1 用五个独立只读 loop 把当前手机的真实分区同时挂到 `/newroot`、`/newroot/vendor`、`/newroot/product`、`/newroot/system_ext`、`/newroot/odm`，五条 `t61_mount … ok=1 err=0` 均成功并经 `chroot` 启动自有子进程、最终全部反向清理。详见 **[T61 五个规范只读根真机结果](docs/32-t61-canonical-root.md)**。
 >
-> **这是只读文件与 ELF 头审计，不是 Android 已启动。** 未加载或执行 SELinux 策略，未执行 Android `init`、zygote、UI 或厂商代码，未写 `super`、`userdata`、`metadata`，未证明完整 Android 可启动。
+> **这不是动态加载成功，更不是 Android 已启动。** runtime APEX 在预期路径严格打开时明确失败：`t61_apex mounted=0 stage=apex_open err=-2`；随后 `/system/bin/toybox true` 的执行尝试返回 `-2`（ENOENT），子进程以 127 退出。APEX 未挂载、动态 toybox 未加载成功；未运行真实 Android `init`、zygote 或策略，未写 `super`、`userdata`、`metadata`。T61b 下一步只读发现当前实机实际 runtime APEX/toybox 位置。
 
 | 项目 | 现状（2026-12-20） |
 |---|---|
-| 最新真机进展 | T60：只读审计当前实机 Android 入口、策略/配置与依赖文件，识别动态 ELF64 init 与 Android 13 / SDK 33 环境 |
-| 真机内核 | ACK `android16-6.12`，`6.12.97-gf9211ef4472f-dirty`；T59/T60 均用 `#69`，T56/T58 为 `#68` |
-| 设备状态 | T60 收尾时已还原到测试前 `boot` 基线并核验相关分区，设备在 recovery；**这是最新测试约定更新前的恢复记录，不代表 T60 留存了测试 boot** |
-| 下一步 | 按新测试约定推进 rootfs namespace、受控启动真实 Android `init` 的边界与动态链接依赖定位；仍只写 `boot`，后续实现与真机测试需新的授权 |
+| 最新真机进展 | T61 部分成功：五个规范只读根同时挂载、子进程 clone/chroot/wait 与反向清理通过；APEX 打开与动态 toybox 执行未成功 |
+| 真机内核 | ACK `android16-6.12`，`6.12.97-gf9211ef4472f-dirty`；T59/T60/T61 均用 `#69`，T56/T58 为 `#68` |
+| 设备状态 | **按最新约定未恢复：** T61 取证后最终 `adb` 整分区回读仍为候选 `a35b8661…f01667`；`recovery`、`vbmeta` 未写。boot 保留 T61 测试镜像不等于能启动 Android，也不是自动恢复证据 |
+| 下一步 | T61b 先只读发现当前 Android 13 实机的目录、符号链接与真实 runtime APEX/toybox 位置，再改进受控 APEX/动态链接准备；继续遵循保留测试 boot、只写 boot 与保留私有备份/回滚路线 |
 
-> **测试约定更新（2026-12-20，T60 收尾后）：** 用户明确表示“我这台机子目前没有其他任何重要数据，可放心大胆的继续，且每次测试完不需要恢复boot”。今后在本测试机获授权后可继续更大胆的实验，**测试完无需恢复 `boot`，保留测试 `boot` 便于连续实验**；仍只改 `boot`，保留私有备份、哈希核对与回滚路线。该约定指引今后计划，不回溯改变 T57–T60 的既成恢复记录，也不外推到其他设备。
+> **最新测试约定（2026-12-20）：** 用户明确表示“我这台机子目前没有其他任何重要数据，可放心大胆的继续，且每次测试完不需要恢复boot”。在本测试机获授权后可继续更大胆实验，**测试完无需恢复 `boot`，保留测试 `boot` 便于连续实验**；仍只改 `boot`，保留私有备份、哈希核对与回滚路线。T60 在约定更新前已还原；**T61 是更新后首轮遵照“不恢复”的执行**，最终保留测试镜像。该约定不外推到其他设备。
 
 ### 已验证能力与未完成项
 
@@ -29,19 +29,38 @@
 |---|---|---|
 | 内核与用户态入口 | T45：全部 initcall 完成，initramfs 解包，静态 ELF 在 EL0 执行 `svc` 系统调用并退出。 | 厂商 Android first-stage `init`、zygote、SurfaceFlinger/UI 和 Android framework 均未运行。 |
 | 平台驱动 | pwrap 与 PMIC regulator（T50b/T51）、SWIOTLB 与 eMMC（T52）、四个时钟提供者（T54）、SCPSYS 与 SMI/LARB/M4U（T56）。 | 显示仍无可用 DRM/背光控制；T56 运行时关断显示域与用户观察到的“黑屏但背光仍亮”之间只是合理假设，未经显示测量证实。 |
-| Android 存储 | T57/T58 共用检查代码；T58 在真机只读读取五个真实 ext4 分区，T59 与 T60 复验仍全部只读挂载并卸载成功。T57/T58 两组四类 QEMU 回归均通过。 | 尚未用这些分区完成完整根文件系统或 Android 启动；AVB 哈希树验证、dm-verity 实际映射、FBE 加密与 Android 策略下的强制访问控制未证实。T57 常驻模式与 35 秒存活仍无直接真机证据。 |
+| Android 存储 | T57/T58 共用检查代码；T58 在真机只读读取五个真实 ext4 分区，T59、T60 与 T61 既有检查复验成功；T61 另将五个分区经独立只读 loop 同时挂入 `/newroot` 规范目录。T57/T58 两组四类 QEMU 回归均通过。 | 尚未用这些分区完成完整根文件系统或 Android 启动；AVB 哈希树验证、dm-verity 实际映射、FBE 加密与 Android 策略下的强制访问控制未证实。T57 常驻模式与 35 秒存活仍无直接真机证据。 |
 | Android 所需内核基础能力 | T59：新 `#69` 在真机执行。binderfs 挂载后 `statx` 确认 `binder-control`、`binder`、`hwbinder`、`vndbinder` 四个节点；selinuxfs 的 `enforce` 读到 `0`，与 LSM 初始化日志共同确认初始 permissive；Device Mapper ioctl 已初始化，`/dev/mapper/control` 存在。启动日志另报告 `.fscrypt` 与 `fscrypt-provisioning` 密钥类型注册。T60 真机回归仍命中全部三条基础探针。 | 仅内核能力探针：未运行 Android `init`、zygote、UI 或 Binder 服务；未加载 Android SELinux 策略、未验证 enforce；未发 DM ioctl、未创建映射或验证 dm-verity/AVB；`dm_verity_init` 只有离线链接符号证据；未做 FBE 加密、fs-verity 文件验证或外置存储写入。 |
-| 当前手机 Android 入口 | T60 只读审计实机挂载的 `system`、`vendor`：入口是 2,483,928 B 的动态 ELF64 AArch64（ET_DYN、bootstrap linker 族），动态表完整、22 个 `DT_NEEDED`、无 `RPATH/RUNPATH`；属性仅解析两个数值字段即得 Android 13 / SDK 33；平台/厂商策略与上下文、厂商 `init` 配置、bootstrap linker 与多个基础库可直接读取。 | 仅文件、ELF 头/动态表与可读性审计，未解析或加载策略、未验证 enforce、未加载依赖库或运行动态链接器、未启动真实 Android `init`/zygote；严格路径下 `linker64`、`libc.so` 的 `0` 不表示缺失或不可启动，完整 rootfs namespace 与启动仍待解决。 |
+| 当前手机 Android 入口 | T60 只读审计实机挂载的 `system`、`vendor`：入口是 2,483,928 B 的动态 ELF64 AArch64（ET_DYN、bootstrap linker 族），动态表完整、22 个 `DT_NEEDED`、无 `RPATH/RUNPATH`；属性仅解析两个数值字段即得 Android 13 / SDK 33；平台/厂商策略与上下文、厂商 `init` 配置、bootstrap linker 与多个基础库可直接读取。T61 真机复现同值。 | 仅文件、ELF 头/动态表与可读性审计，未解析或加载策略、未验证 enforce、未加载依赖库或运行动态链接器、未启动真实 Android `init`/zygote；严格路径下 `linker64`、`libc.so` 的 `0` 不表示缺失或不可启动，完整 rootfs namespace 与启动仍待解决。 |
+| T61 规范根与受控子进程 | 五个独立 loop0..4 经只读/几何校验后同时挂载成功，`/newroot` 层级五挂载点齐全；自有子进程 PID 115 `CHROOT ret=0`，父进程成功 `wait4`；反向卸载 tmpfs 与五分区全部 `ret=0`。 | **仅部分成功**：预期 runtime APEX 在 `apex_open err=-2` 失败、未挂载，ZIP/loop5 等未获真机成功证据；`execve toybox` 返回 `-2`、子进程退出127，动态 toybox 未加载/执行成功；ENOENT 只描述本次路径，不推断永久缺失或损坏，真实运行时位置待 T61b 只读发现。 |
 
 ## 硬件与版本基线
 
 | 项目 | 基线 |
 |---|---|
 | 设备 | Redmi 9A（`dandelion`），MediaTek MT6762G，arm64；真机结果仅来自维护者这台特定的已解锁测试机 |
-| 内核 | 厂商 Linux 4.19 → AOSP ACK `android16-6.12`；最新真机内核 `6.12.97-gf9211ef4472f-dirty`，T59/T60 均用构建 `#69`（T56/T58 为 `#68`） |
-| 用户态探针 | `scripts/user-storage-init.c` 编译为静态 AArch64 ELF，装入自写最小 initramfs；诊断 PID 1 不是 Android `init`，工具链为 Ubuntu clang/LLD 18.1.3；T60 条件宏 `T60_LIVE_ANDROID_AUDIT` 只增加只读审计 |
-| 当前审计对象 | T60 只以当前手机实际挂载的 `system`、`vendor` 为准；用户纠正“当前系统并不是原厂，请以当前系统为准”，旧官方固件提取与实机不符，已舍弃为结论依据 |
+| 内核 | 厂商 Linux 4.19 → AOSP ACK `android16-6.12`；最新真机内核 `6.12.97-gf9211ef4472f-dirty`，T59/T60/T61 均用构建 `#69`（T56/T58 为 `#68`） |
+| 用户态探针 | `scripts/user-storage-init.c` 编译为静态 AArch64 ELF，装入自写最小 initramfs；诊断 PID 1 不是 Android `init`，工具链为 Ubuntu clang/LLD 18.1.3；T60 条件宏增加只读审计，T61 新增默认关闭的 `T61_CANONICAL_ROOT` 才编入规范根与受控 chroot 探针 |
+| 当前审计对象 | T60/T61 只以当前手机实际挂载的系统为准；用户纠正“当前系统并不是原厂，请以当前系统为准”，旧官方固件提取与实机不符，已舍弃为结论依据 |
 | 存储布局 | 非 A/B；只使用 slot 0 的 4.5 GiB `super`，主备元数据一致，五个目标分区均为单段 ext4；slot 1 内容不同，探针不使用 |
+
+## T61：五个规范只读根同时挂载与 chroot 控制流真机通过；APEX 与动态 toybox 尚未完成
+
+T61 在既有自写只读 PID 1 上新增默认关闭的 `T61_CANONICAL_ROOT`，在复用的 `#69` 内核上使用新 ramdisk 上机。**本轮是真机部分成功：挂载规范根、自有子进程进入新根与清理通过；runtime APEX 未挂载、动态 toybox 未加载成功，不是 Android 已启动。** 完整实现、QEMU、真实读数、失败语义与后续方向见 **[T61 五个规范只读根真机结果](docs/32-t61-canonical-root.md)**。
+
+| T61 真机项 | 实际脱敏证据 | 结论与边界 |
+|---|---|---|
+| 五个规范只读根 | `t61_begin mounts=0 apex=0 legacy=5` 后，五条 `t61_mount … ok=1 err=0`：`system`→`loop0`→`/newroot`、`vendor`→`loop1`→`/newroot/vendor`、`product`→`loop2`→`/newroot/product`、`system_ext`→`loop3`→`/newroot/system_ext`、`odm`→`loop4`→`/newroot/odm`；`mounts=1..5`，`bytes` 同 T57 | **PASS**：五个独立只读 loop 与只读挂载可同时在位，挂载标志允许执行；不等于完整 Android rootfs 语义或启动成功 |
+| runtime APEX | `T57: STAGE t61_apex mounted=0 stage=apex_open err=-2 mounts=5` | **明确失败**：预期 `/newroot/system/apex/com.android.runtime.apex` 严格打开得到 ENOENT；tmpfs 父挂载已准备，APEX 未挂载，ZIP/stored payload/ext4/loop5 成功路径未在真机执行，绝不伪报 |
+| 子进程与 chroot | `T61: CHROOT pid=115 ret=0`；`T61: EXEC name=toybox pid=115`；`T61: EXEC ret=-2`；`T61: WAIT pid=115 exited=1 code=127 signal=0` | **控制流 PASS、动态加载未成功**：子进程确实进入新根并被父进程回收；`execve` 尝试返回 ENOENT，未执行 toybox 或证明解释器/动态库加载成功。ENOENT 只说明本次路径，不推断永久缺失或损坏 |
+| 清理与退出 | `t61_umount`：`apex_tmpfs`、`odm`、`system_ext`、`product`、`vendor`、`system` 全 `ret=0`，计数由 5 递减至 0；约 2.929 s 主动退出触发预期 panic，无新 Oops | **清理 PASS**：失败路径不漏清理；panic 是留证设计，不是新故障或自动回滚。设备仍保留 T61 测试 boot |
+
+**证据要点**
+
+- **离线与产物**：T61 ELF 27,864 B（`1b56ce4b…`），newc cpio 28,220 B（`f0b0649a…`），gzip ramdisk 11,331 B（`8965e69b…`），boot 候选 11,347,968 B（5,541 × 2,048 B，`c24be9099478336a2692237813fe35800540ef4013a0802211279d0153899017`）；内核仍是 11,202,845 B 的 `#69` gzip，通用验证器 11 项 PASS。旧默认/T58/T59/T60 ELF 同源重编哈希逐字节不变。
+- **QEMU 是控制流的正反例，不是真机内容**：T61 合成叠加四组与旧 T58/T59/T60 各四组 PASS。合成 `clean` 仅 `system` 挂 1，其余缺目录 `err=-30`、APEX `tmpfs_mkdir -30`，但 clone/chroot 走到、toybox `ret=-2`、wait `code=127 signal=0`、清理 `ret=0` 后预期 panic；离线 PASS 包含预期失败，不冒充五挂载或真实动态加载成功。
+- **写机与保留**：仅写 `boot` 前缀 `bs=2048 count=5541 conv=fsync`，`recovery`、`vbmeta` 未写。整 64 MiB 回读 SHA-256 `a35b8661d56ae207197b766405b3e24900718982923670a5f02693e479f01667`，逐字节确认候选前缀零差异、尾部同原备份。**按最新约定不恢复，最终 `adb` 回读仍为该 T61 测试镜像。**
+- **下一步 T61b**：先只读发现当前实机 Android 13 的目录、符号链接与真实 runtime APEX/toybox 位置，解释本次预期路径 ENOENT，再推进受控 APEX、动态链接与真实 init。未运行 Android `init`、zygote、UI 或策略，未写真实逻辑分区、`super`、`userdata`、`metadata`。
 
 ## T60：当前手机 Android 入口只读审计（真机通过）
 
@@ -119,14 +138,15 @@ T57 的常驻探针已通过布局校验、静态验收和四组 QEMU 回归。�
 | T58 | 强制取证变体在真机验证共用检查代码：五个真实 Android 分区只读挂载并卸载，留证后有界退出；原厂 boot 已恢复并核验。 | [取证变体](docs/28-t58-evidence-capture.md) · [T58 真机结果](docs/29-t58-hardware-result.md) |
 | T59 | 在 `#68` 基础上启用基础内核能力；新 `#69` 真机验证 Binder/binderfs、SELinux 初始 permissive 与 Device Mapper 控制接口，受控留证后还原原厂 `boot` 并核验保护分区摘要。是内核探针通过，不是 Android 已启动。 | [离线设计与真机结果](docs/30-t59-android-foundations.md) |
 | T60 | 在当前实机挂载的系统上完成只读 ELF64/Android 13 入口审计，定位策略、init 配置与基础库；旧路径 ELF 字节不变，QEMU 与真机通过。完成后按当时授权还原，之后用户更新“今后无需每次恢复 boot”的约定。 | [当前手机只读审计](docs/31-t60-live-android-audit.md) |
+| T61 | 约 0.870 s 进入规范根分支：五个独立只读 loop 同时挂载成功；预期 APEX 打开返回 `-2`，子进程 chroot 成功而 toybox exec 返回 `-2`、退出127，清理全0。真机部分成功，动态加载未完成；按新约定未恢复，保留 T61 测试 boot。 | [五个规范只读根真机结果](docs/32-t61-canonical-root.md) |
 
 ## 工具与复现
 
-- **[`scripts/user-storage-init.c`](scripts/user-storage-init.c)**：静态诊断 PID 1，复核板型、容量、元数据与 ext4 超级块，为五个分区建立只读、限长、自动释放的 loop 映射，读取限定文件后卸载。默认仍为 T57 常驻路径；`T58_CAPTURE_EXIT` 独立控制留证退出，`T59_ANDROID_FOUNDATIONS` 增加伪文件系统基础探针；再加 `T60_LIVE_ANDROID_AUDIT` 才对当前挂载的 `system`、`vendor` 做严格 `openat2` 只读 ELF/属性/文件可读性审计。
+- **[`scripts/user-storage-init.c`](scripts/user-storage-init.c)**：静态诊断 PID 1，复核板型、容量、元数据与 ext4 超级块，为五个分区建立只读、限长、自动释放的 loop 映射，读取限定文件后卸载。默认仍为 T57 常驻路径；`T58_CAPTURE_EXIT` 独立控制留证退出，`T59_ANDROID_FOUNDATIONS` 增加伪文件系统基础探针；再加 `T60_LIVE_ANDROID_AUDIT` 才对当前挂载的 `system`、`vendor` 做严格 `openat2` 只读 ELF/属性/文件可读性审计。`T61_CANONICAL_ROOT` 默认关闭，启用时才编入五个独立只读 loop 的 `/newroot` 挂载、预期 runtime APEX 检查、受控 chroot 子进程与反向清理。
 - **[`scripts/t57_layout.py`](scripts/t57_layout.py)**：核验 `super` 的 LP 10.0 布局、校验和、分区名、只读属性与边界；实机快照通过，15 个异常输入被拒绝。
-- **[`scripts/t57-console.py`](scripts/t57-console.py)**：从 `expdb` 只读提取 6.12 活动控制台。`--capture-exit` 严格检查挂载/卸载、ELF、退出标记与唯一预期 panic；`--android-foundations` 追加三条 T59 成功标记；T60 再加 `--live-android-audit`，要求 `AUDIT` 与 `complete=1` 等扩展证据，缺证时拒绝。
-- **[`scripts/qemu-t57.py`](scripts/qemu-t57.py)**：使用临时 QEMU 镜像、合成 ext4 与合成 `system`/`vendor` 夹具，不触碰真机。T57 默认驻留、T58 取证、T59 `--android-foundations` 与 T60 `--capture-exit --android-foundations --live-android-audit` 各四组均通过；T60 的 `clean` 正常完成、三类拒绝组零挂载并仍有界退出。QEMU 夹具只测探针与校验器，不代表当前手机数据。
-- **[`scripts/verify-boot-ramdisk.py`](scripts/verify-boot-ramdisk.py)**：通用 boot v2 候选验证器，对同内核中间模板、候选与 gzip 载荷核对内核、ramdisk、加载地址、命令行、v2 ID 与尾部；T59 与 T60 均实际 11 项全部 PASS。
+- **[`scripts/t57-console.py`](scripts/t57-console.py)**：从 `expdb` 只读提取 6.12 活动控制台。`--capture-exit` 严格检查挂载/卸载、ELF、退出标记与唯一预期 panic；`--android-foundations` 追加三条 T59 成功标记；T60 再加 `--live-android-audit`，要求 `AUDIT` 与 `complete=1` 等扩展证据，缺证时拒绝。T61 的 `STAGE t61_*` 使用 `T57:` 前缀，子进程行使用 `T61:`；旧解析器只打印 T57 前缀，完整原始控制台同时保留原生 T61 行，不能把旧显示范围当作全部证据。
+- **[`scripts/qemu-t57.py`](scripts/qemu-t57.py)**：使用临时 QEMU 镜像、合成 ext4 与合成 `system`/`vendor` 夹具，不触碰真机。T57 默认驻留、T58 取证、T59 `--android-foundations` 与 T60 `--capture-exit --android-foundations --live-android-audit` 各四组均通过；T60 的 `clean` 正常完成、三类拒绝组零挂载并仍有界退出。T61 叠加四组及旧 T58/T59/T60 各四组也 PASS；T61 合成 `clean` 预期只挂 `system` 并在缺真实挂载点/APEX/toybox 时按阶段失败、clone/chroot 与清理走到后预期 panic，离线 PASS 不冒充真机五挂载或动态加载。QEMU 夹具只测探针与校验器，不代表当前手机数据。
+- **[`scripts/verify-boot-ramdisk.py`](scripts/verify-boot-ramdisk.py)**：通用 boot v2 候选验证器，对同内核中间模板、候选与 gzip 载荷核对内核、ramdisk、加载地址、命令行、v2 ID 与尾部；T59、T60 与 T61 均实际 11 项全部 PASS；T61 内核仍是同一份 `#69` gzip，仅 ramdisk 更新为 11,331 B。
 
 按 [T59 离线设计与真机结果](docs/30-t59-android-foundations.md) 在本地准备私有构建产物后，可离线复现新增基础能力探针：
 
@@ -141,19 +161,19 @@ python3 -B scripts/qemu-t57.py --capture-exit --android-foundations out/boot-t59
 **本项目不是通用刷机教程，不提供通用刷机命令，也不构成新的真机测试授权。** 所有真机结果仅来自维护者这台特定的已解锁测试机；其他设备不要照搬。
 
 - 任何写机前先读 **[刷写安全记录](docs/15-flash-safety.md)**。绝不要把实验内核刷入 `recovery`；仍只改 `boot`，没有私有备份、摘要核对和可操作的现场恢复方案，不要写任何分区。
-- 2026-12-20 用户更新约定前，每次真机测试都需单独、明确的授权并由用户在场配合手动恢复；历史授权只覆盖当次的特定 `boot` 候选。**最新约定是：在这台测试机上今后获授权后可更大胆实验，测试完无需恢复 `boot`，保留测试 `boot` 便于连续实验。** 该约定仍以只写 `boot`、保留私有备份与哈希/回滚路线为前提，不外推其他设备。
-- 看门狗可能在 panic 后反复启动仍留在 `boot` 中的候选，本项目没有自动回滚或稳定自动恢复保证。T58、T59 以及处于约定更新前的 T60 均已完成还原与核验；今后按新约定可保留测试 `boot`，不据此把历史结果写成留存成功，也不把主动退出后的 panic 当作自动回滚证据。
+- 2026-12-20 用户更新约定前，每次真机测试都需单独、明确的授权并由用户在场配合手动恢复；历史授权只覆盖当次的特定 `boot` 候选。**最新约定是：在这台测试机上获授权后可更大胆实验，测试完无需恢复 `boot`，保留测试 `boot` 便于连续实验。** 该约定仍以只写 `boot`、保留私有备份与哈希/回滚路线为前提，不外推其他设备；T61 是按此约定保留测试镜像的首轮。
+- 看门狗可能在 panic 后反复启动仍留在 `boot` 中的候选，本项目没有自动回滚或稳定自动恢复保证。T58、T59 与更新约定前的 T60 均已完成还原与核验；**T61 按新约定未恢复，最终回读仍是测试候选，不是自动恢复，也不是 Android 可启动**。今后保留测试 `boot` 时仍应如实区分主动留存与失败恢复，不把主动退出的 panic 当作自动回滚证据。
 
 ## 文档地图与贡献
 
 | 主题 | 入口 |
 |---|---|
-| 最新真机结果 | [T60 当前手机只读审计](docs/31-t60-live-android-audit.md) · [T59 离线设计与真机结果](docs/30-t59-android-foundations.md) · [T58 真机结果](docs/29-t58-hardware-result.md) · [T58 取证变体与离线验收](docs/28-t58-evidence-capture.md) · [T57 真机尝试](docs/27-t57-hardware-attempt.md) |
+| 最新真机结果 | [T61 五个规范只读根真机结果](docs/32-t61-canonical-root.md) · [T60 当前手机只读审计](docs/31-t60-live-android-audit.md) · [T59 离线设计与真机结果](docs/30-t59-android-foundations.md) · [T58 真机结果](docs/29-t58-hardware-result.md) · [T58 取证变体与离线验收](docs/28-t58-evidence-capture.md) · [T57 真机尝试](docs/27-t57-hardware-attempt.md) |
 | 驱动 bring-up（T46–T56） | [T56 真机结果](docs/26-t56-hardware-result.md) · [T55 真机结果](docs/24-t55-hardware-result.md) · [T54 真机结果](docs/22-t54-hardware-result.md) · [T52 真机结果](docs/21-t52-hardware-result.md) · [T46–T52 总记录](docs/18-runtime-fdt-t47.md) |
 | 离线设计、候选与交接 | [T56 候选](docs/25-t56-scpsys-infracfg-candidate.md) · [T55 候选](docs/23-t55-scpsys-probe-candidate.md) · [T52–T54 离线日志](docs/19-offline-progress.md) · [测试顺序与交接](docs/20-offline-handoff.md) |
 | 早期内核与 EL0 | [T31–T45 双语技术报告](docs/17-bringup-report.md) · [原始实验编年](docs/16-t32-ladder-fdt-fix.md) · [T45 自检程序](scripts/user-selftest-init.c) · [早期 QEMU 回归](scripts/qemu-t39.py) |
 | 安全、历史与全部档案 | [刷写安全记录](docs/15-flash-safety.md) · [早期状态](docs/11-current-status.md) · [后续更正](docs/14-round7-observation-solved.md) · [`docs/` 全部文档](docs) |
-| 参与贡献与接手 | [贡献指南 CONTRIBUTING.md](CONTRIBUTING.md)（流程与证据规范；其中较早的状态段落以本页和 docs/31 为准） · [测试/回滚交接单](docs/20-offline-handoff.md) |
+| 参与贡献与接手 | [贡献指南 CONTRIBUTING.md](CONTRIBUTING.md)（流程与证据规范；其中较早的状态段落以本页和 docs/32 为准） · [测试/回滚交接单](docs/20-offline-handoff.md) |
 
 较早的阶段文档保留原文与时效声明，不覆盖历史结论；当前状态以本页和最新真机报告为准。欢迎补充可复现的驱动修复、失败证据和交接文档，请遵循[贡献指南](CONTRIBUTING.md)的证据与双语规范。
 
@@ -171,21 +191,32 @@ This repository is a reproducible engineering record of kernel and driver work, 
 
 ### Current status
 
-**T60 passed its read-only hardware audit of the live Android entry on 2026-12-20.** Reusing the T59 `#69` kernel with a new ramdisk, our own read-only PID 1 inspected the phone's currently mounted `system` and `vendor`. The live `system/bin/init` is a 2,483,928-byte dynamic AArch64 ELF64 (ET_DYN, bootstrap-linker family); numeric properties identify Android 13 / SDK 33. Platform and vendor SELinux policies/contexts, the vendor `init` configuration, and multiple foundational libraries were directly readable under strict `openat2`. The user corrected: “The current system is not the factory system; use the current system as the reference.” This report relies only on data from the live phone. See the **[T60 live Android audit](docs/31-t60-live-android-audit.md)**.
+**T61 partially succeeded on hardware on 2026-12-20.** On the reused `#69` kernel, our own read-only PID 1 used five independent read-only loops to mount the live phone's real partitions together at `/newroot`, `/newroot/vendor`, `/newroot/product`, `/newroot/system_ext`, and `/newroot/odm`. All five `t61_mount … ok=1 err=0` records appeared; a child process entered the canonical root with `chroot` and was reaped, and all cleanup succeeded. See the **[T61 canonical-root result](docs/32-t61-canonical-root.md)**.
 
-**This is a read-only file and ELF-header audit, not an Android boot.** No SELinux policy was parsed or loaded, and Android `init`, zygote, the UI, or vendor code was not executed. Nothing was written to `super`, `userdata`, or `metadata`, and a full Android boot was not demonstrated.
+**This is neither successful dynamic loading nor an Android boot.** Runtime APEX stopped explicitly at `t61_apex mounted=0 stage=apex_open err=-2`; the later `execve("/system/bin/toybox", ["toybox","true"])` attempt returned `-2` (ENOENT), and the child exited with code 127. No runtime APEX was mounted and dynamic toybox was not loaded or executed successfully. Real Android `init`, zygote, the UI, and SELinux policy execution did not run; nothing was written to `super`, `userdata`, or `metadata`. T61b will perform read-only discovery of the live phone's actual directory, symlink, runtime APEX, and toybox locations.
 
 | Area | Verified or proven | Pending or unproven |
 |---|---|---|
 | Kernel and EL0 | T45 completed all initcalls, unpacked initramfs, executed a static ELF in EL0, issued `svc` syscalls, and exited. | Vendor first-stage Android `init`, zygote, SurfaceFlinger/UI, and the Android framework. |
 | Platform drivers | pwrap and PMIC regulators (T50b/T51), SWIOTLB and eMMC enumeration (T52), four clock providers (T54), SCPSYS and SMI/LARB/M4U (T56). | Working display/DRM and backlight control. The possible link between display-domain power-off and the observed black screen with backlight on remains unproven. |
-| Android storage | T58 read five real ext4 partitions read-only on hardware; T59 and T60 rechecked all five read-only mounts and unmounts. Two sets of four QEMU cases passed for T57/T58. | Full root-filesystem or Android boot, actual AVB hash-tree verification or dm-verity mappings, FBE encryption, and enforcing access control under an Android policy. T57 resident mode and its 35-second heartbeat remain unproven on hardware. |
+| Android storage | T58 read five real ext4 partitions read-only on hardware; T59, T60, and T61's existing checks revalidated them; T61 additionally mounted all five together through independent read-only loops into the canonical `/newroot` hierarchy. Two sets of four QEMU cases passed for T57/T58. | Full root-filesystem or Android boot, actual AVB hash-tree verification or dm-verity mappings, FBE encryption, and enforcing access control under an Android policy. T57 resident mode and its 35-second heartbeat remain unproven on hardware. |
 | Android kernel foundations | T59 booted `#69` on hardware. A mounted binderfs exposed `binder-control`, `binder`, `hwbinder`, and `vndbinder` to `statx`; the `enforce` byte read from selinuxfs was `0`, matching the LSM initialization log; Device Mapper ioctl 4.48.0 initialized and `/dev/mapper/control` existed. Boot logs also reported `.fscrypt` and `fscrypt-provisioning` key types registered. T60 revalidated all three probes on hardware. | This is a kernel probe only: no Android Binder service, policy load or enforcement, DM ioctl/mapping, or verified dm-verity/AVB. The `dm_verity_init` symbol is offline evidence only; FBE encryption, fs-verity file verification, and writes to external storage were not tested. |
-| Live Android entry | T60 read the currently mounted `system`/`vendor` only. `system/bin/init` is a 2,483,928-byte dynamic ELF64 AArch64 `ET_DYN` with a bootstrap-linker-family interpreter, a complete dynamic table, 22 `DT_NEEDED` entries, and no `RPATH/RUNPATH`. Two numeric properties identify Android 13 / SDK 33. Policies and contexts, `init.mt6765.rc`, the bootstrap linker, and several foundational libraries were directly readable. | File/header/readability evidence only: no policy parsing/loading or enforcement, no library loading or dynamic-linker execution, and no real Android `init`/zygote launch. A `0` for `linker64` or `libc.so` means only that the strict path was not a directly readable regular file; it does not mean missing or unbootable. Rootfs namespace and boot remain open. |
+| Live Android entry | T60 read the currently mounted `system`/`vendor` only. `system/bin/init` is a 2,483,928-byte dynamic ELF64 AArch64 `ET_DYN` with a bootstrap-linker-family interpreter, a complete dynamic table, 22 `DT_NEEDED` entries, and no `RPATH/RUNPATH`. Two numeric properties identify Android 13 / SDK 33. Policies and contexts, `init.mt6765.rc`, the bootstrap linker, and several foundational libraries were directly readable. T61 reproduced the same values. | File/header/readability evidence only: no policy parsing/loading or enforcement, no library loading or dynamic-linker execution, and no real Android `init`/zygote launch. A `0` for `linker64` or `libc.so` means only that the strict path was not a directly readable regular file; it does not mean missing or unbootable. Rootfs namespace and boot remain open. |
+| T61 canonical root and child | Five independent read-only loops passed read-only/geometry checks and mounted successfully at `/newroot` and its four subdirectories; a real child PID 115 returned `CHROOT ret=0` and its parent reaped exit code 127; reverse cleanup of the APEX tmpfs parent and five roots returned 0. | **Partial success only:** expected runtime APEX was not opened (`apex_open err=-2`), never mounted, and ZIP/payload/loop5 success paths were not exercised on hardware. The toybox exec attempt returned `-2`; dynamic loading/execution was not achieved. ENOENT describes this attempt only, not permanent absence or corruption. Actual runtime locations await T61b read-only discovery. |
 
-**Updated testing convention (2026-12-20, after T60 wrapped up):** The user explicitly stated that this device currently holds no other important data, that bolder experiments may continue, and that each test no longer needs to restore `boot`; future runs may retain the test boot for continuous experiments. T60 was restored and verified before this update and must not be described as leaving the test image in place. Future work still writes only `boot` and retains private backups, hash checks, and a rollback path.
+**Latest testing convention (2026-12-20):** The user explicitly stated that this device currently holds no other important data, that bolder experiments may continue, and that each test no longer needs to restore `boot`; future runs retain the test boot for continuous experiments. Future work still writes only `boot` and retains private backups, hash checks, and a rollback route. T60 was restored before this update. **T61 is the first run executed under the no-restore convention: it was intentionally not restored and its final readback still contains the test candidate.** This applies only to this device and is not proof of Android boot or automatic recovery.
 
-Baseline: Redmi 9A (`dandelion`, MT6762G, arm64), vendor Linux 4.19 to AOSP ACK `android16-6.12`; the latest hardware kernel is `6.12.97-gf9211ef4472f-dirty`, T59/T60 build `#69` (T56/T58 used `#68`). The device is non-A/B; the probe uses only slot 0 on a 4.5 GiB `super`. The diagnostic userspace is a custom static AArch64 ELF and minimal initramfs, not Android `init`.
+Baseline: Redmi 9A (`dandelion`, MT6762G, arm64), vendor Linux 4.19 to AOSP ACK `android16-6.12`; the latest hardware kernel is `6.12.97-gf9211ef4472f-dirty`, T59/T60/T61 build `#69` (T56/T58 used `#68`). The device is non-A/B; the probe uses only slot 0 on a 4.5 GiB `super`. The diagnostic userspace is a custom static AArch64 ELF and minimal initramfs, not Android `init`.
+
+### T61 evidence and limits
+
+T61 adds the default-off `T61_CANONICAL_ROOT` build branch to the existing read-only diagnostic PID 1. It configures five independent loops with read-only/autoclear behavior, verifies them, mounts the live ext4 partitions read-only with execute allowed, prepares a tmpfs parent for the expected runtime APEX, then attempts a raw-clone child that chroots into `/newroot` and executes toybox. It always cleans up mounted objects on the failure path. Private artifacts stay unpublished.
+
+- The T61 ELF is 27,864 bytes, newc cpio 28,220 bytes, gzip ramdisk 11,331 bytes, and the 11,347,968-byte boot candidate uses the unchanged `#69` kernel payload. The generic boot verifier passed all 11 checks. Rebuilt default/T58/T59/T60 ELFs remained byte-identical. QEMU passed the T61 overlay and old regressions, but synthetic `clean` deliberately lacks real mount points/APEX/toybox: only `system` mounted, later stages reported errors, clone/chroot and cleanup ran, exec returned `-2`, wait recorded code 127, then the expected panic. Offline PASS includes expected staged failures and is not hardware success.
+- The live console first showed the previous T60 audit values, then at about 0.870 s `t61_begin mounts=0 apex=0 legacy=5`. Five `t61_mount` records reported `ok=1 err=0` and `mounts` from 1 to 5 for `system`/`vendor`/`product`/`system_ext`/`odm` on `loop0` through `loop4` at the canonical targets. Each loop passed read-only and geometry validation; the logged byte lengths match T57.
+- APEX stopped at `stage=apex_open err=-2` with five roots mounted. That is ENOENT for the expected strict lookup of `/newroot/system/apex/com.android.runtime.apex`; the later payload/loop5 mount path was never reached. The tmpfs parent was removed during cleanup, but no runtime APEX ext4 was mounted.
+- The child log recorded `CHROOT pid=115 ret=0`, then `EXEC name=toybox pid=115`, `EXEC ret=-2`, and `WAIT pid=115 exited=1 code=127 signal=0`. The child really ran inside the new root; toybox/dynamic loading did not succeed. ENOENT can reflect unresolved program, interpreter, runtime, or dependency paths and does not prove permanent absence or corruption. Reverse cleanup returned 0 for `apex_tmpfs`, `odm`, `system_ext`, `product`, `vendor`, and `system`; the PID 1 exit panic at about 2.929 s was intentional and no new Oops appeared.
+- Only the `boot` prefix was written (`bs=2048 count=5541 conv=fsync`); `recovery` and `vbmeta` were untouched. Full 64 MiB readback SHA-256 is `a35b8661d56ae207197b766405b3e24900718982923670a5f02693e479f01667`; byte checks confirmed zero diff against the candidate prefix and an unchanged original tail. Final `adb` readback still had that hash because T61 was deliberately not restored. Android was not started, and T61b read-only discovery of actual runtime APEX/toybox locations comes next.
 
 ### T60 evidence and limits
 
@@ -224,10 +255,11 @@ T59 adds `T59_ANDROID_FOUNDATIONS` to the shared T58 capture probe; `T58_CAPTURE
 - **T57–T58:** offline read-only probe verification passed; T57 on hardware remained unproven; T58 proved the shared read path and bounded evidence capture on hardware. See **[T57 attempt](docs/27-t57-hardware-attempt.md)** and **[T58 result](docs/29-t58-hardware-result.md)**.
 - **T59:** enabled foundational kernel capabilities on the verified `#68` base; the new `#69` build passed the hardware probe for Binder/binderfs, initial permissive SELinux, and the Device Mapper control interface. This is not an Android boot. See **[T59 design and results](docs/30-t59-android-foundations.md)**.
 - **T60:** reused `#69` and audited the live mounted Android entry read-only, identifying a dynamic AArch64 ELF64 init and an Android 13 / SDK 33 environment and locating policies, init configuration, and foundational libraries. Old ELF paths stayed byte-identical; QEMU and hardware passed. It was restored before the user updated the convention to retain future test boots. See **[T60 live audit](docs/31-t60-live-android-audit.md)**.
+- **T61:** partially succeeded on hardware. Five independent read-only loops mounted all real partitions into `/newroot` and its subdirectories, and a child chroot/wait/cleanup control flow passed. Expected runtime APEX failed at `apex_open err=-2`; toybox exec also returned `-2` with child exit 127, so dynamic loading remains unproven. T61 was intentionally not restored under the new convention. See **[T61 canonical-root result](docs/32-t61-canonical-root.md)**.
 
 ### Tools and safety
 
-The probe lives in [`scripts/user-storage-init.c`](scripts/user-storage-init.c), with layout validation in [`scripts/t57_layout.py`](scripts/t57_layout.py), strict active-console extraction in [`scripts/t57-console.py`](scripts/t57-console.py), synthetic-disk QEMU cases in [`scripts/qemu-t57.py`](scripts/qemu-t57.py), and boot v2 payload verification in [`scripts/verify-boot-ramdisk.py`](scripts/verify-boot-ramdisk.py). `T59_ANDROID_FOUNDATIONS` gates the post-`DONE` kernel probes; `T60_LIVE_ANDROID_AUDIT` adds the strict live-entry audit. `--android-foundations` requires the three T59 tokens, and `--live-android-audit` additionally requires T60 `AUDIT` evidence; QEMU uses synthetic fixtures and its pass says nothing about the phone's contents. The boot verifier passed all 11 checks for both T59 and T60. From a Linux checkout with the private artifacts prepared as described in the [T59 record](docs/30-t59-android-foundations.md), reproduce the T59 foundation cases offline:
+The probe lives in [`scripts/user-storage-init.c`](scripts/user-storage-init.c), with layout validation in [`scripts/t57_layout.py`](scripts/t57_layout.py), strict active-console extraction in [`scripts/t57-console.py`](scripts/t57-console.py), synthetic-disk QEMU cases in [`scripts/qemu-t57.py`](scripts/qemu-t57.py), and boot v2 payload verification in [`scripts/verify-boot-ramdisk.py`](scripts/verify-boot-ramdisk.py). `T59_ANDROID_FOUNDATIONS` gates the post-`DONE` kernel probes; `T60_LIVE_ANDROID_AUDIT` adds the strict live-entry audit; default-off `T61_CANONICAL_ROOT` compiles the canonical-root loops, expected APEX preparation, chroot child, and cleanup. `--android-foundations` requires the three T59 tokens, and `--live-android-audit` additionally requires T60 `AUDIT` evidence; QEMU uses synthetic fixtures and its pass says nothing about the phone's contents. T61's `STAGE t61_*` records use the `T57:` prefix while child records use `T61:`; the old console printer only displays T57 lines, so check the full private console for native T61 lines. The boot verifier passed all 11 checks for T59, T60, and T61. T61's synthetic `clean` deliberately reaches staged failures for absent real mount points/APEX/toybox and an expected panic; that offline pass does not establish hardware canonical mounts or dynamic loading. From a Linux checkout with the private artifacts prepared as described in the [T59 record](docs/30-t59-android-foundations.md), reproduce the T59 foundation cases offline:
 
 ```sh
 python3 -B scripts/qemu-t57.py --capture-exit --android-foundations out/boot-t59-android-foundations.img out/t57-lp-head.bin
@@ -235,11 +267,11 @@ python3 -B scripts/qemu-t57.py --capture-exit --android-foundations out/boot-t59
 
 Raw logs, snapshots, and binaries stay in local `out/`, ignored by [`.gitignore`](.gitignore).
 
-**This is not a generic flashing guide, and no flashing command is provided here.** Results apply only to the maintainer's specific unlocked test device. Read the **[flash-safety record](docs/15-flash-safety.md)** before any device write. Never flash an experimental kernel to `recovery`. Before the user's 2026-12-20 update, every hardware test required separate explicit authorization and an attended manual recovery plan; T60 completed restoration and verification under that earlier convention. **Under the updated convention, future authorized experiments on this device may be bolder and need not restore `boot` after each test; the test boot may be retained for continuous experiments.** Future work still writes only `boot` and retains private backups, hash checks, and a rollback route. Historical authorizations cover only their specific candidates. Watchdog restarts can repeat a diagnostic; no automatic rollback is assumed.
+**This is not a generic flashing guide, and no flashing command is provided here.** Results apply only to the maintainer's specific unlocked test device. Read the **[flash-safety record](docs/15-flash-safety.md)** before any device write. Never flash an experimental kernel to `recovery`. Before the user's 2026-12-20 update, every hardware test required separate explicit authorization and an attended manual recovery plan; T60 completed restoration and verification under that earlier convention. **Under the updated convention, authorized experiments on this device may be bolder and need not restore `boot` after each test; the test boot may be retained for continuous experiments. T61 is the first run executed under this convention and was intentionally left unrestored.** Future work still writes only `boot` and retains private backups, hash checks, and a rollback route. Historical authorizations cover only their specific candidates. Watchdog restarts can repeat a diagnostic; no automatic rollback is assumed, and a retained test boot is neither an Android boot nor evidence of automatic recovery.
 
 ### Read next
 
-- **[Contributing guide](CONTRIBUTING.md)** for workflow and evidence conventions; its older status paragraphs are superseded by this page and the T60 report.
+- **[Contributing guide](CONTRIBUTING.md)** for workflow and evidence conventions; its older status paragraphs are superseded by this page and the T61 report.
 - **[T46–T52 notes](docs/18-runtime-fdt-t47.md)**, **[offline log](docs/19-offline-progress.md)**, and **[handoff notes](docs/20-offline-handoff.md)** for driver design, candidates, and test order.
 - [`scripts/`](scripts), [`patches/`](patches), [`kernel/`](kernel), and [`docs/`](docs) for code, instrumentation, and the complete archive, including earlier notes that retain their freshness banners.
 - **License:** documentation and scripts are MIT-licensed. Driver code adapted from vendor trees and kernel patches retain their original GPL-2.0 terms (`patches/bringup_ladder.c` carries an SPDX identifier). Third-party reference material is not redistributed here.
