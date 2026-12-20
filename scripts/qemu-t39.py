@@ -144,6 +144,8 @@ def main():
     parser.add_argument('--memory', choices=['512M', '6G'], default='512M')
     parser.add_argument('--userspace-selftest', action='store_true',
                         help='load the boot image ramdisk and expect T45USER EL0 markers before PID 1 exit panic')
+    parser.add_argument('--diag-selftest', action='store_true',
+                        help='load the T49 diagnostic initramfs and expect T49DIAG completion before PID 1 exit panic')
     args = parser.parse_args()
     blob = args.image.read_bytes()
     bootargs = LK + ' ' + 'ramoops.mem_size=0xd0000 ramoops.pmsg_size=0'
@@ -160,7 +162,7 @@ def main():
         bootargs = main_cmd + extra_cmd
         if 'ramoops.pmsg_size=0' not in bootargs:
             parser.error('boot cmdline does not isolate pmsg')
-        if args.userspace_selftest:
+        if args.userspace_selftest or args.diag_selftest:
             rsize, ramdisk_addr = struct.unpack_from('<II', blob, 16)
             rstart = page + (size + page - 1) // page * page
             ramdisk = blob[rstart:rstart + rsize]
@@ -210,19 +212,24 @@ def main():
             # last observable milestone is console_on_rootfs_done (no init is ever run).
             assert 0xE1B451C5 in trace and 0xE1F00D00 in trace, 'missing initramfs/console milestones'
             assert trace.count(0xE1E1F00D) == 1, 'missing console_on_rootfs_done milestone'
-            if args.userspace_selftest:
+            if args.userspace_selftest or args.diag_selftest:
                 assert trace[-1] == 0xE1E1A11A, f'expected about_to_run_init as last tag, got {trace[-1]:#x} ({trace_desc[-1]})'
                 assert 0xE1E1F1E1 in trace and 0xE1A511C1 in trace, 'missing post-initramfs kernel_init milestones'
             else:
                 assert trace[-1] == 0xE1E1F00D, f'last trace tag {trace[-1]:#x} ({trace_desc[-1]})'
         assert b'0xd0000@0x47c90000' in serial
-        if args.userspace_selftest:
+        if args.userspace_selftest or args.diag_selftest:
             import re
             assert ramdisk is not None, 'selftest requires the custom initramfs'
-            assert re.search(rb'T45USER:0001 ENTER-EL0 pid=1 uid=0 log_fd=[3-9] mknod_ret=0 mount_ret=0', serial), 'missing EL0 pid1 marker'
-            ret = re.search(rb'T45USER:0002 KMSG-WRITE ret=(\d+) syscall-svc0-userspace-ok', serial)
-            assert ret and int(ret.group(1)) > 0, 'user-space kmsg write did not report positive return'
-            assert b'T45USER:0003 SELFTEST-OK no-storage-touched exiting-pid1' in serial, 'missing selftest completion marker'
+            if args.diag_selftest:
+                assert b'T49DIAG: 0001 ENTER-EL0 pid=1 uid=0' in serial, 'missing T49 EL0 marker'
+                done = re.search(rb'T49DIAG: 9999 DONE records=(\d+) storage_mounted=no exiting-pid1', serial)
+                assert done and int(done.group(1)) > 50, 'T49 diagnostic did not complete'
+            else:
+                assert re.search(rb'T45USER:0001 ENTER-EL0 pid=1 uid=0 log_fd=[3-9] mknod_ret=0 mount_ret=0', serial), 'missing EL0 pid1 marker'
+                ret = re.search(rb'T45USER:0002 KMSG-WRITE ret=(\d+) syscall-svc0-userspace-ok', serial)
+                assert ret and int(ret.group(1)) > 0, 'user-space kmsg write did not report positive return'
+                assert b'T45USER:0003 SELFTEST-OK no-storage-touched exiting-pid1' in serial, 'missing selftest completion marker'
             assert b'Kernel panic - not syncing: Attempted to kill init! exitcode=0x00000000' in serial, 'PID1 exit did not produce expected panic'
         else:
             assert b'Kernel panic - not syncing: VFS: Unable to mount root fs' in serial

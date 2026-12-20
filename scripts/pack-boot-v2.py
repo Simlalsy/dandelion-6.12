@@ -35,6 +35,15 @@ def main():
         raise SystemExit('new kernel identical to template')
     header = bytearray(tpl[:page])
     struct.pack_into('<I', header, 8, len(kernel))
+    # Refresh the v2 id digest (SHA-1 of kernel, ramdisk, second, recovery_dtbo).
+    ramdisk_payload = tpl[old_ramdisk_off:old_ramdisk_off + ramdisk]
+    second_off = old_ramdisk_off + page_align(ramdisk, page)
+    second_payload = tpl[second_off:second_off + second]
+    rec_size = struct.unpack_from('<I', tpl, 1632)[0]
+    rec_off = struct.unpack_from('<Q', tpl, 1636)[0]
+    rec_payload = tpl[rec_off:rec_off + rec_size] if rec_size else b''
+    digest = hashlib.sha1(kernel + ramdisk_payload + second_payload + rec_payload).digest()
+    struct.pack_into('<32s', header, 576, digest + b'\x00' * (32 - len(digest)))
     out = (bytes(header) + kernel + b'\x00' * (page_align(len(kernel), page) - len(kernel))
            + tpl[old_ramdisk_off:])
     if out[page + page_align(len(kernel), page):][:2] != b'\x1f\x8b':
