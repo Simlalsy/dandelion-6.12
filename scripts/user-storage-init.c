@@ -2253,6 +2253,7 @@ static void t61y_init_header(struct dm_ioctl *io, const char *name, __u32 data_s
     t61y_copy_name(io->name, name);
 }
 
+#ifndef T61_OUTER_DM_SYSFS_SOURCE
 static void t61y_params(char *out, unsigned long long start)
 {
     static const char prefix[] = "179:38 ";
@@ -2274,6 +2275,106 @@ static void t61y_params(char *out, unsigned long long start)
     while (rn) out[n++] = rev[--rn];
     out[n] = 0;
 }
+#endif
+
+#ifdef T61_OUTER_DM_SYSFS_SOURCE
+static char t61y_source_dev[32] = "179:38";
+
+static void t61z_source_log(const char *path, long open_ret, long read_ret, long accepted)
+{
+    put("<5>T61Z: DM_SOURCE path=");
+    put(path);
+    put(" open_ret=");
+    number(open_ret);
+    put(" read_ret=");
+    number(read_ret);
+    put(" accepted=");
+    number(accepted);
+    send();
+}
+
+static void t61z_read_source_dev(void)
+{
+    static const char path0[] = "/sys/class/block/mmcblk0p38/dev";
+    static const char path1[] = "/sys/block/mmcblk0p38/dev";
+    const char *paths[2] = {path0, path1};
+    for (size_t i = 0; i < 2; i++) {
+        long fd = call(openat, AT_FDCWD, paths[i], O_RDONLY | O_CLOEXEC, 0, 0, 0);
+        if (fd < 0) {
+            t61z_source_log(paths[i], fd, 0, 0);
+            continue;
+        }
+        unsigned char raw[32];
+        size_t n = 0;
+        long rr = 0;
+        while (n < sizeof(raw) - 1) {
+            rr = call(read, fd, raw + n, sizeof(raw) - 1 - n, 0, 0, 0);
+            if (rr == -EINTR) continue;
+            if (rr <= 0) break;
+            n += (size_t)rr;
+        }
+        close(fd);
+        if (rr < 0) {
+            t61z_source_log(paths[i], fd, rr, 0);
+            continue;
+        }
+        size_t len = n;
+        while (len > 0 && (raw[len - 1] == '\n' || raw[len - 1] == '\r' ||
+                           raw[len - 1] == ' ' || raw[len - 1] == '\t')) len--;
+        int valid = len > 0 && len < sizeof(t61y_source_dev);
+        int colon = 0, before = 0, after = 0;
+        for (size_t j = 0; j < len && valid; j++) {
+            unsigned char c = raw[j];
+            if (c >= '0' && c <= '9') {
+                if (!colon) before++;
+                else after++;
+            } else if (c == ':' && !colon) {
+                colon = 1;
+            } else {
+                valid = 0;
+            }
+        }
+        if (!valid || colon != 1 || before < 1 || after < 1) {
+            t61z_source_log(paths[i], fd, (long)n, 0);
+            continue;
+        }
+        for (size_t j = 0; j < len; j++) t61y_source_dev[j] = (char)raw[j];
+        t61y_source_dev[len] = 0;
+        t61z_source_log(paths[i], fd, (long)n, 1);
+        put("<5>T61Z: DM_SOURCE source_dev=");
+        put(t61y_source_dev);
+        put(" source=sysfs");
+        send();
+        return;
+    }
+    put("<5>T61Z: DM_SOURCE source_dev=");
+    put(t61y_source_dev);
+    put(" source=fallback");
+    send();
+}
+
+static void t61y_params_dynamic(char *out, unsigned long long start)
+{
+    size_t n = 0;
+    while (t61y_source_dev[n]) {
+        out[n] = t61y_source_dev[n];
+        n++;
+    }
+    out[n++] = ' ';
+    char rev[24];
+    size_t rn = 0;
+    if (!start) {
+        rev[rn++] = '0';
+    } else {
+        while (start) {
+            rev[rn++] = (char)('0' + start % 10);
+            start /= 10;
+        }
+    }
+    while (rn) out[n++] = rev[--rn];
+    out[n] = 0;
+}
+#endif
 
 static void t61y_log(const char *op, const char *name, long ret, const struct dm_ioctl *io)
 {
@@ -2294,6 +2395,9 @@ static void t61y_log(const char *op, const char *name, long ret, const struct dm
 
 static void t61y_dm_setup(void)
 {
+#ifdef T61_OUTER_DM_SYSFS_SOURCE
+    t61z_read_source_dev();
+#endif
     static const struct {
         const char *name;
         unsigned long long start;
@@ -2335,7 +2439,11 @@ static void t61y_dm_setup(void)
         load.spec.next = 0;
         static const char target_type[] = "linear";
         for (size_t j = 0; j < sizeof(target_type); j++) load.spec.target_type[j] = target_type[j];
+#ifdef T61_OUTER_DM_SYSFS_SOURCE
+        t61y_params_dynamic(load.params, maps[i].start);
+#else
         t61y_params(load.params, maps[i].start);
+#endif
         ret = ioctl(fd, DM_TABLE_LOAD, &load);
         t61y_log("load", maps[i].name, ret, &load.io);
         if (ret) continue;
