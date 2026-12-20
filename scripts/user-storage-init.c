@@ -1726,7 +1726,108 @@ static void t61u_filter_fstab(void)
                    sync_ret < 0 ? sync_ret : close_ret);
         return;
     }
+#ifdef T61U_FSTAB_LABEL
+    const char *t61x_src = tmp;
+    static const char t61x_xattr[] = "security.selinux";
+    static const char t61x_label[] = "u:object_r:vendor_configs_file:s0";
+    long t61x_set = call(setxattr, tmp, t61x_xattr, t61x_label, sizeof(t61x_label), 0, 0);
+    long t61x_first = t61x_set;
+    long t61x_nul = 1;
+    if (t61x_set == -EINVAL) {
+        t61x_nul = 0;
+        t61x_set = call(setxattr, tmp, t61x_xattr, t61x_label, sizeof(t61x_label) - 1, 0, 0);
+    }
+    long t61x_set_errno = t61x_set < 0 ? -t61x_set : 0;
+    unsigned char t61x_buf[64];
+    long t61x_get_len = call(getxattr, tmp, t61x_xattr, 0, 0, 0, 0);
+    long t61x_get = call(getxattr, tmp, t61x_xattr, t61x_buf, sizeof(t61x_buf), 0, 0);
+    long t61x_get_errno = t61x_get < 0 ? -t61x_get : 0;
+    long t61x_match = 0;
+    if (t61x_get > 0) {
+        if (t61x_get == (long)sizeof(t61x_label) &&
+            equal(t61x_buf, (const unsigned char *)t61x_label, sizeof(t61x_label))) t61x_match = 1;
+        if (t61x_get == (long)(sizeof(t61x_label) - 1) &&
+            equal(t61x_buf, (const unsigned char *)t61x_label, sizeof(t61x_label) - 1)) t61x_match = 1;
+    }
+    put("<5>T61X: FSTAB_LABEL set_ret=");
+    number(t61x_set);
+    put(" set_errno=");
+    number(t61x_set_errno);
+    put(" set_nul=");
+    number(t61x_nul);
+    put(" set_first_ret=");
+    number(t61x_first);
+    put(" get_len=");
+    number(t61x_get_len);
+    put(" get_ret=");
+    number(t61x_get);
+    put(" get_errno=");
+    number(t61x_get_errno);
+    put(" value_match=");
+    number(t61x_match);
+    send();
+    if (t61x_set == -EOPNOTSUPP) {
+        static const char store[] = "/mnt/.t61x_store";
+        static const char storefile[] = "/mnt/.t61x_store/fstab.mt6765";
+        static const char opts[] = "mode=0700,size=65536,context=u:object_r:vendor_configs_file:s0";
+        long t61x_mkdir = call(mkdirat, AT_FDCWD, store, 0700, 0, 0, 0);
+        long t61x_mount = -1, t61x_fd = -1, t61x_wr = -1;
+        long t61x_sync = -1, t61x_close = -1;
+        long t61x_ctx_len = -1, t61x_ctx_get = -1, t61x_ctx_match = 0;
+        long t61x_switched = 0;
+        if (!t61x_mkdir) {
+            t61x_mount = call(mount, "tmpfs", store, "tmpfs",
+                              MS_NOSUID | MS_NODEV | MS_NOEXEC, opts, 0);
+            if (!t61x_mount) {
+                t61x_fd = call(openat, AT_FDCWD, storefile,
+                               O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600, 0, 0);
+                if (t61x_fd >= 0) {
+                    t61x_wr = t61u_write_file(t61x_fd, t61u_out, out_len);
+                    if (t61x_wr >= 0) t61x_sync = call(fsync, t61x_fd, 0, 0, 0, 0, 0);
+                    t61x_close = close(t61x_fd);
+                    if (t61x_wr >= 0 && t61x_sync >= 0 && t61x_close >= 0) {
+                        t61x_src = storefile;
+                        t61x_switched = 1;
+                    }
+                }
+                t61x_ctx_len = call(getxattr, storefile, t61x_xattr, 0, 0, 0, 0);
+                t61x_ctx_get = call(getxattr, storefile, t61x_xattr, t61x_buf, sizeof(t61x_buf), 0, 0);
+                if (t61x_ctx_get > 0) {
+                    if (t61x_ctx_get == (long)sizeof(t61x_label) &&
+                        equal(t61x_buf, (const unsigned char *)t61x_label, sizeof(t61x_label))) t61x_ctx_match = 1;
+                    if (t61x_ctx_get == (long)(sizeof(t61x_label) - 1) &&
+                        equal(t61x_buf, (const unsigned char *)t61x_label, sizeof(t61x_label) - 1)) t61x_ctx_match = 1;
+                }
+            }
+        }
+        put("<5>T61X: FSTAB_CONTEXT mkdir_ret=");
+        number(t61x_mkdir);
+        put(" mount_ret=");
+        number(t61x_mount);
+        put(" mount_errno=");
+        number(t61x_mount < 0 ? -t61x_mount : 0);
+        put(" open_ret=");
+        number(t61x_fd);
+        put(" write_ret=");
+        number(t61x_wr);
+        put(" fsync_ret=");
+        number(t61x_sync);
+        put(" close_ret=");
+        number(t61x_close);
+        put(" get_len=");
+        number(t61x_ctx_len);
+        put(" get_ret=");
+        number(t61x_ctx_get);
+        put(" value_match=");
+        number(t61x_ctx_match);
+        put(" switched=");
+        number(t61x_switched);
+        send();
+    }
+    long bind_ret = call(mount, t61x_src, src, 0, MS_BIND, 0, 0);
+#else
     long bind_ret = call(mount, tmp, src, 0, MS_BIND, 0, 0);
+#endif
     put("<5>T61U: FSTAB_FILTER in_bytes=");
     number((long)in_len);
     put(" out_bytes=");
@@ -1740,6 +1841,13 @@ static void t61u_filter_fstab(void)
     put(" bind=");
     number(bind_ret);
     send();
+#ifdef T61U_FSTAB_LABEL
+    put("<5>T61X: FSTAB_SOURCE path=");
+    put(t61x_src);
+    put(" bind=");
+    number(bind_ret);
+    send();
+#endif
     if (bind_ret) return;
     fd = call(openat, AT_FDCWD, src, O_RDONLY | O_CLOEXEC, 0, 0, 0);
     if (fd < 0) {
