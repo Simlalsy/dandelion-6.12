@@ -938,6 +938,11 @@ static const char *const t61_exploded_candidates[] = {
     "/system/apex/com.android.runtime/apex_payload.img",
     "/system/apex/com.android.runtime/apex_manifest.pb",
     "/system/apex/com.android.runtime/apex_info.pb",
+#ifdef T61_EXEC_DIAGNOSTICS
+    "/system/apex/com.android.runtime/etc/ld.config.txt",
+    "/system/apex/com.android.runtime/lib64/bionic/libm.so",
+    "/system/apex/com.android.runtime/lib64/bionic/libdl.so",
+#endif
 };
 
 static void t61_discover_exploded(int root)
@@ -1228,6 +1233,48 @@ static void t61_prepare_apex(void)
     send();
 }
 
+#ifdef T61_EXEC_DIAGNOSTICS
+struct t61_diag_mount {
+    const char *name;
+    const char *path;
+    const char *type;
+    long flags;
+};
+static const struct t61_diag_mount t61_diag_mounts[] = {
+    {"proc", "/newroot/proc", "proc", MS_NOSUID | MS_NODEV | MS_NOEXEC},
+    {"sys", "/newroot/sys", "sysfs", MS_NOSUID | MS_NODEV | MS_NOEXEC},
+    {"dev", "/newroot/dev", "devtmpfs", MS_NOSUID | MS_NOEXEC},
+};
+static int t61_diag_mounted[3];
+
+static void t61_mount_diag_fs(void)
+{
+    for (size_t i = 0; i < sizeof(t61_diag_mounts) / sizeof(t61_diag_mounts[0]); i++) {
+        const struct t61_diag_mount *m = &t61_diag_mounts[i];
+        long mk = call(mkdirat, AT_FDCWD, m->path, 0755, 0, 0, 0);
+        put("<5>T57: DISC diag fs=");
+        put(m->name);
+        put(" mkdir=");
+        number(mk);
+        if (mk && mk != -EEXIST) {
+            put(" mount=skip mounted=0");
+            send();
+            continue;
+        }
+        long ret = call(mount, m->type, m->path, m->type, m->flags, 0, 0);
+        put(" mount=");
+        number(ret);
+        if (!ret) {
+            t61_diag_mounted[i] = 1;
+            put(" mounted=1");
+        } else {
+            put(" mounted=0");
+        }
+        send();
+    }
+}
+#endif
+
 static long t61_raw_clone(void (*entry)(void), void *stack_top)
 {
     register long x0 asm("x0") = T61_SIGCHLD;
@@ -1253,6 +1300,17 @@ static long t61_raw_clone(void (*entry)(void), void *stack_top)
 
 static __attribute__((noreturn)) void t61_child(void)
 {
+#ifdef T61_EXEC_DIAGNOSTICS
+    long dup_out = call(dup3, kmsg, 1, 0, 0, 0, 0);
+    long dup_err = call(dup3, kmsg, 2, 0, 0, 0, 0);
+    put("<5>T61: DUP kmsg=");
+    number(kmsg);
+    put(" fd1=");
+    number(dup_out);
+    put(" fd2=");
+    number(dup_err);
+    send();
+#endif
     long pid = call(getpid, 0, 0, 0, 0, 0, 0);
     long ret = call(chroot, "/newroot", 0, 0, 0, 0, 0);
     put("<5>T61: CHROOT pid=");
@@ -1379,6 +1437,18 @@ static void t61_cleanup(void)
         t61_log_umount("apex_tmpfs", ret);
         if (!ret) t61_apex_tmpfs = 0;
     }
+#ifdef T61_EXEC_DIAGNOSTICS
+    for (int i = (int)(sizeof(t61_diag_mounts) / sizeof(t61_diag_mounts[0])) - 1; i >= 0; i--) {
+        if (!t61_diag_mounted[i]) continue;
+        long ret = call(umount2, t61_diag_mounts[i].path, 0, 0, 0, 0, 0);
+        put("<5>T57: DISC diag_umount fs=");
+        put(t61_diag_mounts[i].name);
+        put(" ret=");
+        number(ret);
+        send();
+        if (!ret) t61_diag_mounted[i] = 0;
+    }
+#endif
     for (int i = (int)(sizeof(t61_root_mounted) / sizeof(t61_root_mounted[0])) - 1; i >= 0; i--) {
         if (!t61_root_mounted[i]) continue;
         long ret = call(umount2, t61_targets[i], 0, 0, 0, 0, 0);
@@ -1420,6 +1490,9 @@ static void t61_canonical_root(void)
     t61_discover_root();
 #endif
     t61_prepare_apex();
+#ifdef T61_EXEC_DIAGNOSTICS
+    if (t61_root_mounted[0]) t61_mount_diag_fs();
+#endif
     if (t61_root_mounted[0]) {
         t61_probe_toybox();
     } else {
