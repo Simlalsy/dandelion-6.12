@@ -1,0 +1,10 @@
+--- a/drivers/tee/teei/300/tee/tee_client_api.c
++++ b/drivers/tee/teei/300/tee/tee_client_api.c
+@@ -157,5 +157,6 @@ static TEEC_Result teec_registered_param(struct TEEC_Context *ctx, u32 type,
+ 	param->attr = TEE_IOCTL_PARAM_ATTR_TYPE_MEMREF_INPUT + flags - 1;
+ 	param->u.memref.shm = shm->priv;
+-	param->u.memref.shm_offs = offset;
++	/* Soter needs an in-object address even for an empty end slice. */
++	param->u.memref.shm_offs = offset == shm->priv->size ? 0 : offset;
+ 	param->u.memref.size = size;
+ 	return TEEC_SUCCESS;
