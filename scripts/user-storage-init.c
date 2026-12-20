@@ -638,6 +638,67 @@ static int t61_open_regular(int root, const char *path, __u64 *size)
     return fd;
 }
 
+#ifdef T61_DIAG_STATUS
+static unsigned char t61_diag_rcbuf[4096];
+
+static void t61_diag_preview_rc(void)
+{
+    int root = open_ro("/newroot/vendor");
+    if (root < 0) {
+        put("<5>T61M: RCERR stage=root_open ret=");
+        number(root);
+        send();
+        return;
+    }
+    __u64 size = 0;
+    int fd = t61_open_regular(root, "etc/init/hw/init.mt6765.rc", &size);
+    if (fd < 0) {
+        close(root);
+        put("<5>T61M: RCERR stage=open ret=");
+        number(fd);
+        send();
+        return;
+    }
+    long got = 0;
+    while (got < (long)sizeof(t61_diag_rcbuf)) {
+        long n = call(read, fd, t61_diag_rcbuf + got,
+                      (long)sizeof(t61_diag_rcbuf) - got, 0, 0, 0);
+        if (n == -EINTR) continue;
+        if (n <= 0) break;
+        got += n;
+    }
+    close(fd);
+    close(root);
+    put("<5>T61M: RCBEGIN size=");
+    number((long)size);
+    put(" read=");
+    number(got);
+    send();
+    long pos = 0;
+    long line = 0;
+    while (pos < got) {
+        long start = pos;
+        while (pos < got && t61_diag_rcbuf[pos] != '\n') pos++;
+        long end = pos;
+        if (pos < got) pos++;
+        if (end > start && t61_diag_rcbuf[end - 1] == '\r') end--;
+        line++;
+        put("<5>T61M: RC ");
+        number(line);
+        put(" ");
+        for (long j = start; j < end; j++) {
+            unsigned char c = t61_diag_rcbuf[j];
+            if (c < 0x20 || c > 0x7e) c = '?';
+            if (used < sizeof(message) - 1) message[used++] = (char)c;
+        }
+        send();
+    }
+    put("<5>T61M: RCEND lines=");
+    number(line);
+    send();
+}
+#endif
+
 static int t61_zip_payload(int fd, __u64 file_size, __u64 *payload_offset,
                            __u64 *payload_size, const char **why)
 {
@@ -1600,6 +1661,24 @@ static __attribute__((noreturn)) void t61_init_child(void)
         number(d_shm);
         send();
 #endif
+#ifdef T61_INIT_DEVPTY
+        long m_pts = call(mount, "devpts", "/dev/pts", "devpts", 0,
+                          "mode=0620,ptmxmode=0666,gid=5", 0);
+        long n_ptmx = call(mknodat, AT_FDCWD, "/dev/ptmx", S_IFCHR | 0666, 0x502L, 0, 0);
+        long pty_fd = -1;
+        if (!m_pts && !n_ptmx) {
+            pty_fd = call(openat, AT_FDCWD, "/dev/ptmx", O_RDWR | O_NOCTTY | O_CLOEXEC,
+                          0, 0, 0);
+            if (pty_fd >= 0) close(pty_fd);
+        }
+        put("<5>T61L: DEVPTY mount=");
+        number(m_pts);
+        put(" ptmx=");
+        number(n_ptmx);
+        put(" open=");
+        number(pty_fd);
+        send();
+#endif
     }
     put("<5>T61E: DEV umount=");
     number(u_dev);
@@ -1658,6 +1737,29 @@ static __attribute__((noreturn)) void t61_init_child(void)
     __builtin_unreachable();
 }
 
+#ifdef T61_DIAG_STATUS
+static void t61_diag_comm_raw(char kind, long value)
+{
+    static const char hex[] = "0123456789abcdef";
+    char name[8];
+    if (value < 0) value = -value;
+    name[0] = 'i';
+    name[1] = kind;
+    name[2] = hex[(value >> 4) & 0xf];
+    name[3] = hex[value & 0xf];
+    name[4] = 0;
+    call(prctl, 15, name, 0, 0, 0, 0);
+}
+
+static void t61_diag_comm_wait(int status)
+{
+    if ((status & 0x7f) == 0)
+        t61_diag_comm_raw('E', (long)((status >> 8) & 0xff));
+    else
+        t61_diag_comm_raw('S', (long)(status & 0x7f));
+}
+#endif
+
 static void t61_log_init_status(const char *tag, long pid, int status, long waited_ms)
 {
     long exited = (status & 0x7f) == 0;
@@ -1680,6 +1782,9 @@ static void t61_log_init_status(const char *tag, long pid, int status, long wait
 
 static void t61_probe_init_child(void)
 {
+#ifdef T61_DIAG_STATUS
+    t61_diag_preview_rc();
+#endif
 #ifdef T61_INIT_ALLOW_SUID
     put("<5>T61K: MODE allow_suid system_nosuid=0 ro=1 nodev=1");
     send();
@@ -1722,6 +1827,9 @@ static void t61_probe_init_child(void)
             send();
             put("<5>T61E: CLONE failed=1 action=skip");
             send();
+#ifdef T61_DIAG_STATUS
+            t61_diag_comm_raw('C', pid);
+#endif
             return;
         }
         put("<5>T61E: CLONE mode=newns_only fallback=1 pid=");
@@ -1737,11 +1845,17 @@ static void t61_probe_init_child(void)
     for (;;) {
         long ret = call(wait4, pid, &status, T61_WNOHANG, 0, 0, 0);
         if (ret == pid) {
+#ifdef T61_DIAG_STATUS
+            t61_diag_comm_wait(status);
+#endif
             t61_log_init_status("WAIT", pid, status, waited_ms);
             return;
         }
         if (ret < 0) {
             if (ret == -EINTR) continue;
+#ifdef T61_DIAG_STATUS
+            t61_diag_comm_raw('W', ret);
+#endif
             put("<5>T61E: WAIT_ERROR pid=");
             number(pid);
             put(" err=");
@@ -1767,6 +1881,9 @@ static void t61_probe_init_child(void)
     send();
 #ifdef T61_INIT_SELINUX_SETUP
     if (kill_ret < 0 && kill_ret != -ESRCH) {
+#ifdef T61_DIAG_STATUS
+        t61_diag_comm_raw('K', kill_ret);
+#endif
         put("<5>T61I: REAP_SKIP pid=");
         number(pid);
         put(" kill_err=");
@@ -1780,6 +1897,9 @@ static void t61_probe_init_child(void)
         reap = call(wait4, pid, &status, 0, 0, 0, 0);
     } while (reap == -EINTR);
     if (reap < 0) {
+#ifdef T61_DIAG_STATUS
+        t61_diag_comm_raw('R', reap);
+#endif
         put("<5>T61E: REAP_ERROR pid=");
         number(pid);
         put(" err=");
@@ -1787,6 +1907,9 @@ static void t61_probe_init_child(void)
         send();
         return;
     }
+#ifdef T61_DIAG_STATUS
+    t61_diag_comm_wait(status);
+#endif
     t61_log_init_status("REAP", pid, status, waited_ms);
 }
 #endif
