@@ -33,4 +33,4 @@ T54 真机证实四个时钟驱动全部绑定，但 SMI common/LARB 的新 defe
 1. 预期 `T55: scpsys probe start`，随后依次出现 MD1/CONN 的 add/added，以及第一个实际 `power_on enter` 的域。日志最后一条 `T55:` 标记就是下一次离线分析起点；如果仅看到 `pwr_set_begin` 而没有 `pwr_set_done`，说明停在对 SPM 控制寄存器的 regmap 写；若出现 `pwr_ack_ret` 非零，可读超时码。
 2. 若 probe 成功，应出现 `T55: scpsys provider added`，随后观察 SMI common/LARB 是否绑定、M4U 是否不再 deferred；即使绑定也不代表真实显示供电/时钟切换已验证。
 3. 若 probe 走入错误清理，T55 的 `power_off` 与 `power_off ack_ret` 标记会显示是否卡在关闭路径；原始驱动逻辑未修复，所以本候选也可能再次需要物理长按恢复。若真出现这种结果，下一版应禁止对 ALWAYS_ON 域执行 power_on/power_off，且优先设计保守的只读 genpd 诊断。
-4. 真机写入仍需单独明确授权；先重新备份本次原厂 boot、设备端核对候选哈希，只写 boot 覆盖的 5,415 个块（11,091,968 / 2,048 = 5,415），回读哈希，重启后短间隔轮询。若约 2 分钟未自动回到 recovery 或 adb，不要反复刷写，由用户长按恢复后只读拉取 expdb；回来后立即完整恢复原厂 boot并核验三分区。
+4. 真机写入仍需单独明确授权；先重新备份本次原厂 boot、设备端核对候选哈希，只写 boot 覆盖的 5,416 个块（11,091,968 / 2,048 = 5,416），回读哈希，重启后短间隔轮询。若约 2 分钟未自动回到 recovery 或 adb，不要反复刷写，由用户长按恢复后只读拉取 expdb；回来后立即完整恢复原厂 boot并核验三分区。
