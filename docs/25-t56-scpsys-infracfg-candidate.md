@@ -1,5 +1,7 @@
 # T56 离线候选：为 MD1/CONN/MFG 补上 mediatek,infracfg（尚未刷入）
 
+> **后续实测更新：** 用户随后已单独授权测试本候选（#68，候选 SHA-256 `f50d19a0…9c40c61d4`）。真机完成 SCPSYS 全部探测并绑定 SMI/LARB/M4U，见 [T56 真机结果](26-t56-hardware-result.md)。本文以下保留上机前的离线准备与验收记录；“尚未刷入”指当时状态。
+
 ## 目标与依据
 
 T55 真机日志表明 SCPSYS 能完成 DPY/DISP/ISP/CAM/VCODEC/IFR/MFG_ASYNC 上电，但在 `mfg` 域释放 INFRA 总线保护时因 `pd->infracfg == NULL` 在 `regmap_write` 触发 NULL 指针 Oops。ACK 6.12 驱动从每个 domain 节点读取 `mediatek,infracfg`；MT6765 dtsi 带 INFRA `bp_cfg` 的 MD1、CONN、MFG 三个域缺该属性。T56 只补这三个引用；T55 的 SCPSYS 探针保留，便于从日志验证修复后是否完成整个 probe。
