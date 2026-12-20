@@ -1,6 +1,6 @@
 # dandelion-6.12
 
-> **T61z 后续只读根因审计：** Beanpod/teei_daemon 静态依赖 Microtrust TEE 的 `/dev/isee_tee*`、`/dev/tz_vfs` 等厂商内核接口；当前 `#70` 仅有通用 OPTEE，未接入本地已有源码的 TEEI 300。动态 stderr 未捕获，退出路径属静态推断；未新增刷机或 TEE/keymaster 成功证据。详见 [TEE 依赖审计](docs/51-keymaster-beanpod-microtrust-tee-gap.md)。
+> **T62 TEEI 300 首轮离线试编译：** 独立实验树已集成并真实尝试编译 26 个厂商 TEEI 对象；首轮全部受 4.19→6.12 API 差异阻断，尚无成功对象、无适配补丁或可加载候选。已记录 `imsg_log`/时间 API、`__flush_dcache_area`、`class_create`、TEE/dma-buf 等具体错误；主树 `#70` 与设备未改。详见 [TEEI 首轮试编译审计](docs/52-teei-300-first-backport-compile-audit.md)。
 
 **将 Redmi 9A（`dandelion`，MediaTek MT6762G）的内核从厂商 Linux 4.19 移植到 AOSP ACK Linux 6.12。**
 
