@@ -482,9 +482,17 @@ static char *const t61_envp[] = {
 #define T61_SIGKILL 9L
 #define T61_WNOHANG 1
 #define T61_MNT_DETACH 2
+#ifdef T61_INIT_SELINUX_SETUP
+#define T61_INIT_WAIT_ROUNDS 150
+#else
 #define T61_INIT_WAIT_ROUNDS 100
+#endif
 static int t61_init_newpid_flag;
+#ifdef T61_INIT_SELINUX_SETUP
+static char *const t61_init_argv[] = {(char *)"init", (char *)"selinux_setup", 0};
+#else
 static char *const t61_init_argv[] = {(char *)"init", (char *)"second_stage", 0};
+#endif
 static char *const t61_init_envp[] = {
     (char *)"ANDROID_ROOT=/system",
     (char *)"ANDROID_DATA=/data",
@@ -1533,6 +1541,14 @@ static __attribute__((noreturn)) void t61_init_child(void)
     number(m_mnt);
     send();
 #endif
+#ifdef T61_INIT_SELINUXFS
+    long m_selinux = call(mount, "selinuxfs", "/sys/fs/selinux", "selinuxfs", 0, 0, 0);
+    put("<5>T61J: MOUNT source=selinuxfs target=/sys/fs/selinux ret=");
+    number(m_selinux);
+    put(" errno=");
+    number(m_selinux < 0 ? -m_selinux : 0);
+    send();
+#endif
     put("<5>T61E: EXEC name=init pid=");
     number(pid);
     send();
@@ -1566,6 +1582,10 @@ static void t61_log_init_status(const char *tag, long pid, int status, long wait
 
 static void t61_probe_init_child(void)
 {
+#ifdef T61_INIT_SELINUX_SETUP
+    put("<5>T61I: MODE selinux_setup wait_rounds=150 timeout_ms=15000");
+    send();
+#endif
     unsigned long top = (unsigned long)(t61_child_stack + sizeof(t61_child_stack));
     top &= ~15UL;
     t61_init_newpid_flag = 1;
@@ -1634,6 +1654,16 @@ static void t61_probe_init_child(void)
     put(" ret=");
     number(kill_ret);
     send();
+#ifdef T61_INIT_SELINUX_SETUP
+    if (kill_ret < 0 && kill_ret != -ESRCH) {
+        put("<5>T61I: REAP_SKIP pid=");
+        number(pid);
+        put(" kill_err=");
+        number(kill_ret);
+        send();
+        return;
+    }
+#endif
     long reap;
     do {
         reap = call(wait4, pid, &status, 0, 0, 0, 0);
