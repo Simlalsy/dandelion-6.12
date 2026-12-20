@@ -1719,6 +1719,40 @@ static __attribute__((noreturn)) void t61_init_child(void)
     number(m_selinux < 0 ? -m_selinux : 0);
     send();
 #endif
+#ifdef T61_INIT_PRINTK_GUARD
+    long pg_fd = call(openat, AT_FDCWD, "/dev/.t61n_printk",
+                      O_CREAT | O_WRONLY | O_TRUNC | O_CLOEXEC, 0600, 0, 0);
+    long pg_write = -1;
+    if (pg_fd >= 0) {
+        pg_write = call(write, pg_fd, "7 4 1 7\n", 8, 0, 0, 0);
+        close(pg_fd);
+    }
+    long pg_bind = -1, pg_ro = -1, pg_probe = -1;
+    if (pg_fd >= 0 && pg_write == 8) {
+        pg_bind = call(mount, "/dev/.t61n_printk", "/proc/sys/kernel/printk",
+                       0, MS_BIND, 0, 0);
+        if (!pg_bind) {
+            pg_ro = call(mount, 0, "/proc/sys/kernel/printk", 0,
+                         MS_REMOUNT | MS_BIND | MS_RDONLY, 0, 0);
+            pg_probe = call(openat, AT_FDCWD, "/proc/sys/kernel/printk",
+                            O_WRONLY | O_CLOEXEC, 0, 0, 0);
+            if (pg_probe >= 0) close(pg_probe);
+        }
+    }
+    put("<5>T61N: PRINTK_GUARD open=");
+    number(pg_fd);
+    put(" write=");
+    number(pg_write);
+    put(" bind=");
+    number(pg_bind);
+    put(" ro=");
+    number(pg_ro);
+    put(" probe=");
+    number(pg_probe);
+    put(" active=");
+    number(pg_bind == 0 ? 1 : 0);
+    send();
+#endif
 #ifdef T61_INIT_ALLOW_SUID
     long nnp = call(prctl, 39, 0, 0, 0, 0, 0);
     put("<5>T61K: PR_GET_NO_NEW_PRIVS=");
