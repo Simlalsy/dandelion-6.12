@@ -1,0 +1,673 @@
+diff --git a/drivers/clk/mediatek/clk-mt6765-mm.c b/drivers/clk/mediatek/clk-mt6765-mm.c
+index e525919f9e819bc03e7ca0aa6b28f039969aa6df..b5e2a76d6742caa0e70dac456238e247c5ed053d 100644
+--- a/drivers/clk/mediatek/clk-mt6765-mm.c
++++ b/drivers/clk/mediatek/clk-mt6765-mm.c
+@@ -60,23 +60,19 @@ static const struct mtk_clk_desc mm_desc = {
+ 	.num_clks = ARRAY_SIZE(mm_clks),
+ };
+ 
+-static const struct of_device_id of_match_clk_mt6765_mm[] = {
+-	{
+-		.compatible = "mediatek,mt6765-mmsys",
+-		.data = &mm_desc,
+-	}, {
+-		/* sentinel */
+-	}
++static const struct platform_device_id clk_mt6765_mm_id_table[] = {
++	{ .name = "clk-mt6765-mm", .driver_data = (kernel_ulong_t)&mm_desc },
++	{ /* sentinel */ }
+ };
+-MODULE_DEVICE_TABLE(of, of_match_clk_mt6765_mm);
++MODULE_DEVICE_TABLE(platform, clk_mt6765_mm_id_table);
+ 
+ static struct platform_driver clk_mt6765_mm_drv = {
+-	.probe = mtk_clk_simple_probe,
+-	.remove = mtk_clk_simple_remove,
++	.probe = mtk_clk_pdev_probe,
++	.remove = mtk_clk_pdev_remove,
+ 	.driver = {
+ 		.name = "clk-mt6765-mm",
+-		.of_match_table = of_match_clk_mt6765_mm,
+ 	},
++	.id_table = clk_mt6765_mm_id_table,
+ };
+ module_platform_driver(clk_mt6765_mm_drv);
+ 
+diff --git a/drivers/phy/mediatek/Makefile b/drivers/phy/mediatek/Makefile
+index 1b8088df71e84563aeef6da08625348ca139f3a8..f3c2e11ce2cd8d9a0ffe6ca332a4d5ddfb9f0844 100644
+--- a/drivers/phy/mediatek/Makefile
++++ b/drivers/phy/mediatek/Makefile
+@@ -19,6 +19,7 @@ obj-$(CONFIG_PHY_MTK_HDMI)		+= phy-mtk-hdmi-drv.o
+ obj-$(CONFIG_PHY_MTK_MIPI_CSI_0_5)	+= phy-mtk-mipi-csi-0-5.o
+ 
+ phy-mtk-mipi-dsi-drv-y			:= phy-mtk-mipi-dsi.o
++phy-mtk-mipi-dsi-drv-y			+= phy-mtk-mipi-dsi-mt6765.o
+ phy-mtk-mipi-dsi-drv-y			+= phy-mtk-mipi-dsi-mt8173.o
+ phy-mtk-mipi-dsi-drv-y			+= phy-mtk-mipi-dsi-mt8183.o
+ obj-$(CONFIG_PHY_MTK_MIPI_DSI)		+= phy-mtk-mipi-dsi-drv.o
+diff --git a/drivers/phy/mediatek/phy-mtk-mipi-dsi-mt6765.c b/drivers/phy/mediatek/phy-mtk-mipi-dsi-mt6765.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..1bbcacedd4930c761e655ae3d866dfb3a5880491
+--- /dev/null
++++ b/drivers/phy/mediatek/phy-mtk-mipi-dsi-mt6765.c
+@@ -0,0 +1,198 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/* MT6765 D-PHY sequence from MediaTek's published MT6765 display driver. */
++
++#include <linux/math64.h>
++
++#include "phy-mtk-io.h"
++#include "phy-mtk-mipi-dsi.h"
++
++#define MIPITX_LANE_CON		0x00c
++#define MIPITX_PLL_PWR		0x028
++#define SDM_PWR_ON		BIT(0)
++#define SDM_ISO_EN		BIT(1)
++#define MIPITX_PLL_CON0		0x02c
++#define MIPITX_PLL_CON1		0x030
++#define PLL_EN			BIT(4)
++#define PLL_POSDIV		GENMASK(10, 8)
++#define MIPITX_PLL_CON2		0x034
++#define SSC_EN			BIT(1)
++#define MIPITX_PLL_CON4		0x03c
++#define MIPITX_SW_CTRL_CON4	0x060
++#define SW_ANA_CK_EN		BIT(8)
++
++/* Physical bank order: D2, D0, CK, D1, D3. */
++#define MIPITX_LANE_BASE(n)	(0x100 * ((n) + 1))
++#define LANE_CKMODE_EN		0x28
++#define LANE_SW_CTL_EN		0x44
++#define LANE_SW_LPTX_PRE_OE	0x48
++#define LANE_SW_LPTX_DN		0x54
++#define LANE_BIT			BIT(0)
++
++#define MT6765_REF_RATE		26000000
++#define MT6765_MIN_RATE		125000000
++#define MT6765_MAX_RATE		2500000000U
++
++static const u8 mt6765_lane_order[] = { 1, 3, 0, 4, 2 };
++
++static int mt6765_mipi_tx_pll_enable(struct clk_hw *hw)
++{
++	struct mtk_mipi_tx *tx = mtk_mipi_tx_from_clk_hw(hw);
++	struct clk_hw *parent = clk_hw_get_parent(hw);
++	void __iomem *base = tx->regs;
++	u32 rate = tx->data_rate;
++	u32 posdiv;
++	u64 pcw;
++
++	if (rate < MT6765_MIN_RATE || rate > MT6765_MAX_RATE || !parent ||
++	    clk_hw_get_rate(parent) != MT6765_REF_RATE)
++		return -EINVAL;
++
++	if (rate >= 2000000000)
++		posdiv = 0;
++	else if (rate >= 1000000000)
++		posdiv = 1;
++	else if (rate >= 500000000)
++		posdiv = 2;
++	else if (rate > 250000000)
++		posdiv = 3;
++	else
++		posdiv = 4;
++
++	mtk_phy_set_bits(base + MIPITX_PLL_PWR, SDM_PWR_ON);
++	udelay(2);
++	mtk_phy_clear_bits(base + MIPITX_PLL_PWR, SDM_ISO_EN);
++
++	pcw = div_u64(((u64)rate << posdiv) << 24, MT6765_REF_RATE);
++	writel(pcw, base + MIPITX_PLL_CON0);
++	mtk_phy_update_field(base + MIPITX_PLL_CON1, PLL_POSDIV, posdiv);
++	/* The r1 panel requests no spread-spectrum modulation. */
++	mtk_phy_clear_bits(base + MIPITX_PLL_CON2, SSC_EN);
++	mtk_phy_set_bits(base + MIPITX_PLL_CON1, PLL_EN);
++	udelay(50);
++	mtk_phy_set_bits(base + MIPITX_SW_CTRL_CON4, SW_ANA_CK_EN);
++
++	return 0;
++}
++
++static void mt6765_mipi_tx_pll_disable(struct clk_hw *hw)
++{
++	struct mtk_mipi_tx *tx = mtk_mipi_tx_from_clk_hw(hw);
++	void __iomem *base = tx->regs;
++
++	mtk_phy_clear_bits(base + MIPITX_PLL_CON1, PLL_EN);
++	mtk_phy_clear_bits(base + MIPITX_SW_CTRL_CON4, SW_ANA_CK_EN);
++	mtk_phy_set_bits(base + MIPITX_PLL_PWR, SDM_ISO_EN);
++	mtk_phy_clear_bits(base + MIPITX_PLL_PWR, SDM_PWR_ON);
++}
++
++static int mt6765_mipi_tx_pll_determine_rate(struct clk_hw *hw,
++					  struct clk_rate_request *req)
++{
++	req->rate = clamp_val(req->rate, MT6765_MIN_RATE, MT6765_MAX_RATE);
++	return 0;
++}
++
++static int mt6765_mipi_tx_pll_set_rate(struct clk_hw *hw, unsigned long rate,
++				     unsigned long parent_rate)
++{
++	if (rate < MT6765_MIN_RATE || rate > MT6765_MAX_RATE ||
++	    parent_rate != MT6765_REF_RATE)
++		return -EINVAL;
++
++	return mtk_mipi_tx_pll_set_rate(hw, rate, parent_rate);
++}
++
++static const struct clk_ops mt6765_mipi_tx_pll_ops = {
++	.enable = mt6765_mipi_tx_pll_enable,
++	.disable = mt6765_mipi_tx_pll_disable,
++	.determine_rate = mt6765_mipi_tx_pll_determine_rate,
++	.set_rate = mt6765_mipi_tx_pll_set_rate,
++	.recalc_rate = mtk_mipi_tx_pll_recalc_rate,
++};
++
++static void mt6765_mipi_tx_lanes_off(struct mtk_mipi_tx *tx)
++{
++	unsigned int i, offset;
++	void __iomem *lane;
++
++	/* Set LP00 before selecting software control of the pads. */
++	for (i = 0; i < ARRAY_SIZE(tx->rt_code); i++) {
++		lane = tx->regs + MIPITX_LANE_BASE(i);
++		for (offset = LANE_SW_LPTX_PRE_OE; offset <= LANE_SW_LPTX_DN;
++		     offset += 4)
++			mtk_phy_clear_bits(lane + offset, LANE_BIT);
++	}
++	for (i = 0; i < ARRAY_SIZE(mt6765_lane_order); i++)
++		mtk_phy_set_bits(tx->regs + MIPITX_LANE_BASE(mt6765_lane_order[i]) +
++				 LANE_SW_CTL_EN, LANE_BIT);
++
++	/* Stock tie-low and bandgap shutdown values, including preserve bits. */
++	writel(0x3fff0180, tx->regs + MIPITX_LANE_CON);
++	writel(0x3fff0100, tx->regs + MIPITX_LANE_CON);
++}
++
++static int mt6765_mipi_tx_prepare_signal(struct phy *phy)
++{
++	struct mtk_mipi_tx *tx = phy_get_drvdata(phy);
++	unsigned int i, bit;
++	void __iomem *lane;
++	int ret;
++
++	if (tx->data_rate < MT6765_MIN_RATE || tx->data_rate > MT6765_MAX_RATE ||
++	    clk_get_rate(tx->ref_clk) != MT6765_REF_RATE)
++		return -EINVAL;
++
++	/* Keep the reference gated on through pre-PLL setup and post-PLL teardown. */
++	ret = clk_prepare_enable(tx->ref_clk);
++	if (ret)
++		return ret;
++
++	if (!tx->rt_code_saved) {
++		/* Stock Linux snapshots the calibration programmed by LK. */
++		for (i = 0; i < ARRAY_SIZE(tx->rt_code); i++) {
++			lane = tx->regs + MIPITX_LANE_BASE(i);
++			tx->rt_code[i] = 0;
++			for (bit = 0; bit < 10; bit++)
++				tx->rt_code[i] |= (readl(lane + bit * 4) & 1) << bit;
++		}
++		tx->rt_code_saved = true;
++	}
++
++	/* Stop an inherited firmware link before changing its analog setup. */
++	if (readl(tx->regs + MIPITX_PLL_CON1) & PLL_EN) {
++		mt6765_mipi_tx_pll_disable(&tx->pll_hw);
++		mt6765_mipi_tx_lanes_off(tx);
++	}
++
++	mtk_phy_set_bits(tx->regs + MIPITX_LANE_BASE(2) + LANE_CKMODE_EN, LANE_BIT);
++	for (i = 0; i < ARRAY_SIZE(tx->rt_code); i++) {
++		lane = tx->regs + MIPITX_LANE_BASE(i);
++		for (bit = 0; bit < 10; bit++)
++			writel((tx->rt_code[i] >> bit) & 1, lane + bit * 4);
++	}
++
++	writel(0x00ff12e0, tx->regs + MIPITX_PLL_CON4);
++	writel(0x3fff0180, tx->regs + MIPITX_LANE_CON);
++	usleep_range(500, 600);
++	writel(0x3fff0080, tx->regs + MIPITX_LANE_CON);
++	for (i = 0; i < ARRAY_SIZE(mt6765_lane_order); i++)
++		mtk_phy_clear_bits(tx->regs + MIPITX_LANE_BASE(mt6765_lane_order[i]) +
++				   LANE_SW_CTL_EN, LANE_BIT);
++
++	return 0;
++}
++
++static void mt6765_mipi_tx_unprepare_signal(struct phy *phy)
++{
++	struct mtk_mipi_tx *tx = phy_get_drvdata(phy);
++
++	mt6765_mipi_tx_lanes_off(tx);
++	clk_disable_unprepare(tx->ref_clk);
++}
++
++const struct mtk_mipitx_data mt6765_mipitx_data = {
++	.mipi_tx_clk_ops = &mt6765_mipi_tx_pll_ops,
++	.mipi_tx_prepare_signal = mt6765_mipi_tx_prepare_signal,
++	.mipi_tx_unprepare_signal = mt6765_mipi_tx_unprepare_signal,
++	.preserve_fw_calibration = true,
++};
+diff --git a/drivers/phy/mediatek/phy-mtk-mipi-dsi.c b/drivers/phy/mediatek/phy-mtk-mipi-dsi.c
+index 065ea626093aaac08b7dc9d091a37abcab5a0918..59c3aaa0768f2b9211e924c1f8590212c0aeb511 100644
+--- a/drivers/phy/mediatek/phy-mtk-mipi-dsi.c
++++ b/drivers/phy/mediatek/phy-mtk-mipi-dsi.c
+@@ -35,13 +35,23 @@ static int mtk_mipi_tx_power_on(struct phy *phy)
+ 	struct mtk_mipi_tx *mipi_tx = phy_get_drvdata(phy);
+ 	int ret;
+ 
++	if (mipi_tx->driver_data->mipi_tx_prepare_signal) {
++		ret = mipi_tx->driver_data->mipi_tx_prepare_signal(phy);
++		if (ret)
++			return ret;
++	}
++
+ 	/* Power up core and enable PLL */
+ 	ret = clk_prepare_enable(mipi_tx->pll_hw.clk);
+-	if (ret < 0)
++	if (ret < 0) {
++		if (mipi_tx->driver_data->mipi_tx_unprepare_signal)
++			mipi_tx->driver_data->mipi_tx_unprepare_signal(phy);
+ 		return ret;
++	}
+ 
+ 	/* Enable DSI Lane LDO outputs, disable pad tie low */
+-	mipi_tx->driver_data->mipi_tx_enable_signal(phy);
++	if (mipi_tx->driver_data->mipi_tx_enable_signal)
++		mipi_tx->driver_data->mipi_tx_enable_signal(phy);
+ 	return 0;
+ }
+ 
+@@ -50,11 +60,15 @@ static int mtk_mipi_tx_power_off(struct phy *phy)
+ 	struct mtk_mipi_tx *mipi_tx = phy_get_drvdata(phy);
+ 
+ 	/* Enable pad tie low, disable DSI Lane LDO outputs */
+-	mipi_tx->driver_data->mipi_tx_disable_signal(phy);
++	if (mipi_tx->driver_data->mipi_tx_disable_signal)
++		mipi_tx->driver_data->mipi_tx_disable_signal(phy);
+ 
+ 	/* Disable PLL and power down core */
+ 	clk_disable_unprepare(mipi_tx->pll_hw.clk);
+ 
++	if (mipi_tx->driver_data->mipi_tx_unprepare_signal)
++		mipi_tx->driver_data->mipi_tx_unprepare_signal(phy);
++
+ 	return 0;
+ }
+ 
+@@ -133,6 +147,7 @@ static int mtk_mipi_tx_probe(struct platform_device *pdev)
+ 	if (IS_ERR(ref_clk))
+ 		return dev_err_probe(dev, PTR_ERR(ref_clk),
+ 				     "Failed to get reference clock\n");
++	mipi_tx->ref_clk = ref_clk;
+ 
+ 	ret = of_property_read_u32(dev->of_node, "drive-strength-microamp",
+ 				   &mipi_tx->mipitx_drive);
+@@ -174,13 +189,15 @@ static int mtk_mipi_tx_probe(struct platform_device *pdev)
+ 
+ 	mipi_tx->dev = dev;
+ 
+-	mtk_mipi_tx_get_calibration_datal(mipi_tx);
++	if (!mipi_tx->driver_data->preserve_fw_calibration)
++		mtk_mipi_tx_get_calibration_datal(mipi_tx);
+ 
+ 	return devm_of_clk_add_hw_provider(dev, of_clk_hw_simple_get, &mipi_tx->pll_hw);
+ }
+ 
+ static const struct of_device_id mtk_mipi_tx_match[] = {
+ 	{ .compatible = "mediatek,mt2701-mipi-tx", .data = &mt2701_mipitx_data },
++	{ .compatible = "mediatek,mt6765-mipi-tx", .data = &mt6765_mipitx_data },
+ 	{ .compatible = "mediatek,mt8173-mipi-tx", .data = &mt8173_mipitx_data },
+ 	{ .compatible = "mediatek,mt8183-mipi-tx", .data = &mt8183_mipitx_data },
+ 	{ /* sentinel */ }
+diff --git a/drivers/phy/mediatek/phy-mtk-mipi-dsi.h b/drivers/phy/mediatek/phy-mtk-mipi-dsi.h
+index 5d4876f1dc9509e0bd9a0760e7c6fb9e14a86d47..786080d0007cdf3403fbef9835e14eb59e9e6d74 100644
+--- a/drivers/phy/mediatek/phy-mtk-mipi-dsi.h
++++ b/drivers/phy/mediatek/phy-mtk-mipi-dsi.h
+@@ -19,8 +19,12 @@
+ struct mtk_mipitx_data {
+ 	const u32 mppll_preserve;
+ 	const struct clk_ops *mipi_tx_clk_ops;
++	/* Optional sleepable setup before PLL enable and teardown after disable. */
++	int (*mipi_tx_prepare_signal)(struct phy *phy);
++	void (*mipi_tx_unprepare_signal)(struct phy *phy);
+ 	void (*mipi_tx_enable_signal)(struct phy *phy);
+ 	void (*mipi_tx_disable_signal)(struct phy *phy);
++	bool preserve_fw_calibration;
+ };
+ 
+ struct mtk_mipi_tx {
+@@ -29,6 +33,8 @@ struct mtk_mipi_tx {
+ 	u32 data_rate;
+ 	u32 mipitx_drive;
+ 	u32 rt_code[5];
++	bool rt_code_saved;
++	struct clk *ref_clk;
+ 	const struct mtk_mipitx_data *driver_data;
+ 	struct clk_hw pll_hw;
+ };
+@@ -40,7 +46,7 @@ unsigned long mtk_mipi_tx_pll_recalc_rate(struct clk_hw *hw,
+ 					  unsigned long parent_rate);
+ 
+ extern const struct mtk_mipitx_data mt2701_mipitx_data;
++extern const struct mtk_mipitx_data mt6765_mipitx_data;
+ extern const struct mtk_mipitx_data mt8173_mipitx_data;
+ extern const struct mtk_mipitx_data mt8183_mipitx_data;
+-
+ #endif
+diff --git a/drivers/soc/mediatek/mt6765-mmsys.h b/drivers/soc/mediatek/mt6765-mmsys.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..fc41b84341cd7d4bf4a9ffd3683007999dd6cde2
+--- /dev/null
++++ b/drivers/soc/mediatek/mt6765-mmsys.h
+@@ -0,0 +1,61 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++
++#ifndef __SOC_MEDIATEK_MT6765_MMSYS_H
++#define __SOC_MEDIATEK_MT6765_MMSYS_H
++
++#define MT6765_MDP_COLOR0_OUT_SEL_IN		0xf30
++#define MT6765_DISP_OVL0_MOUT_EN		0xf3c
++#define MT6765_DISP_OVL0_2L_MOUT_EN		0xf40
++#define MT6765_DISP_RDMA0_RSZ0_IN_SOUT_SEL	0xf48
++#define MT6765_DISP_RDMA0_SOUT_SEL_IN		0xf4c
++#define MT6765_DISP_DITHER0_MOUT_EN		0xf50
++#define MT6765_DISP_PATH0_SEL_IN		0xf54
++#define MT6765_DISP_RDMA0_RSZ0_SEL_IN		0xf60
++#define MT6765_DISP_COLOR0_OUT_SEL_IN		0xf64
++#define MT6765_DISP_DSI0_SEL_IN			0xf68
++
++static const struct mtk_mmsys_routes mmsys_mt6765_routing_table[] = {
++	{
++		DDP_COMPONENT_OVL0, DDP_COMPONENT_OVL_2L0,
++		MT6765_DISP_OVL0_MOUT_EN, BIT(1),
++		BIT(1)
++	}, {
++		DDP_COMPONENT_OVL_2L0, DDP_COMPONENT_RDMA0,
++		MT6765_DISP_OVL0_2L_MOUT_EN, BIT(0),
++		BIT(0)
++	}, {
++		DDP_COMPONENT_RDMA0, DDP_COMPONENT_COLOR0,
++		MT6765_DISP_RDMA0_RSZ0_IN_SOUT_SEL, BIT(0),
++		0 /* Bypass RSZ0 through the RDMA0 virtual path. */
++	}, {
++		DDP_COMPONENT_RDMA0, DDP_COMPONENT_COLOR0,
++		MT6765_DISP_RDMA0_RSZ0_SEL_IN, BIT(0),
++		0
++	}, {
++		DDP_COMPONENT_RDMA0, DDP_COMPONENT_COLOR0,
++		MT6765_DISP_RDMA0_SOUT_SEL_IN, GENMASK(1, 0),
++		BIT(0)
++	}, {
++		DDP_COMPONENT_COLOR0, DDP_COMPONENT_CCORR,
++		MT6765_MDP_COLOR0_OUT_SEL_IN, BIT(0),
++		0
++	}, {
++		DDP_COMPONENT_COLOR0, DDP_COMPONENT_CCORR,
++		MT6765_DISP_COLOR0_OUT_SEL_IN, BIT(0),
++		0
++	}, {
++		DDP_COMPONENT_DITHER0, DDP_COMPONENT_DSI0,
++		MT6765_DISP_DITHER0_MOUT_EN, BIT(0),
++		BIT(0)
++	}, {
++		DDP_COMPONENT_OVL_2L0, DDP_COMPONENT_RDMA0,
++		MT6765_DISP_PATH0_SEL_IN, GENMASK(1, 0),
++		BIT(0)
++	}, {
++		DDP_COMPONENT_DITHER0, DDP_COMPONENT_DSI0,
++		MT6765_DISP_DSI0_SEL_IN, BIT(0),
++		BIT(0)
++	}
++};
++
++#endif /* __SOC_MEDIATEK_MT6765_MMSYS_H */
+diff --git a/drivers/soc/mediatek/mtk-mmsys.c b/drivers/soc/mediatek/mtk-mmsys.c
+index bb4639ca0b8cdc0731554cb487e8454cdd31de18..873b08cd7915d4d5612ea6d075c562fe5d589a65 100644
+--- a/drivers/soc/mediatek/mtk-mmsys.c
++++ b/drivers/soc/mediatek/mtk-mmsys.c
+@@ -14,6 +14,7 @@
+ #include <linux/soc/mediatek/mtk-mmsys.h>
+ 
+ #include "mtk-mmsys.h"
++#include "mt6765-mmsys.h"
+ #include "mt8167-mmsys.h"
+ #include "mt8173-mmsys.h"
+ #include "mt8183-mmsys.h"
+@@ -37,6 +38,14 @@ static const struct mtk_mmsys_driver_data mt2712_mmsys_driver_data = {
+ 	.num_routes = ARRAY_SIZE(mmsys_default_routing_table),
+ };
+ 
++static const struct mtk_mmsys_driver_data mt6765_mmsys_driver_data = {
++	.clk_driver = "clk-mt6765-mm",
++	.routes = mmsys_mt6765_routing_table,
++	.num_routes = ARRAY_SIZE(mmsys_mt6765_routing_table),
++	.sw0_rst_offset = MT8183_MMSYS_SW0_RST_B,
++	.num_resets = 32,
++};
++
+ static const struct mtk_mmsys_driver_data mt6779_mmsys_driver_data = {
+ 	.clk_driver = "clk-mt6779-mm",
+ };
+@@ -458,6 +467,7 @@ static void mtk_mmsys_remove(struct platform_device *pdev)
+ static const struct of_device_id of_match_mtk_mmsys[] = {
+ 	{ .compatible = "mediatek,mt2701-mmsys", .data = &mt2701_mmsys_driver_data },
+ 	{ .compatible = "mediatek,mt2712-mmsys", .data = &mt2712_mmsys_driver_data },
++	{ .compatible = "mediatek,mt6765-mmsys", .data = &mt6765_mmsys_driver_data },
+ 	{ .compatible = "mediatek,mt6779-mmsys", .data = &mt6779_mmsys_driver_data },
+ 	{ .compatible = "mediatek,mt6795-mmsys", .data = &mt6795_mmsys_driver_data },
+ 	{ .compatible = "mediatek,mt6797-mmsys", .data = &mt6797_mmsys_driver_data },
+diff --git a/drivers/soc/mediatek/mtk-mutex.c b/drivers/soc/mediatek/mtk-mutex.c
+index aaa965d4b050a795b7e5bc93f4ca26bfd352e32e..725218cd173775ba37bffc43eaa3fc4489f965ad 100644
+--- a/drivers/soc/mediatek/mtk-mutex.c
++++ b/drivers/soc/mediatek/mtk-mutex.c
+@@ -9,6 +9,7 @@
+ #include <linux/of.h>
+ #include <linux/platform_device.h>
+ #include <linux/regmap.h>
++#include <linux/reset.h>
+ #include <linux/soc/mediatek/mtk-mmsys.h>
+ #include <linux/soc/mediatek/mtk-mutex.h>
+ #include <linux/soc/mediatek/mtk-cmdq.h>
+@@ -336,11 +337,13 @@ struct mtk_mutex_data {
+ 	const u16 mutex_mod_reg;
+ 	const u16 mutex_sof_reg;
+ 	const bool no_clk;
++	const bool has_dsi0_mod;
+ };
+ 
+ struct mtk_mutex_ctx {
+ 	struct device			*dev;
+ 	struct clk			*clk;
++	struct reset_control		*reset;
+ 	void __iomem			*regs;
+ 	struct mtk_mutex		mutex[MTK_MUTEX_MAX_HANDLES];
+ 	const struct mtk_mutex_data	*data;
+@@ -377,6 +380,20 @@ static const u8 mt2712_mutex_mod[DDP_COMPONENT_ID_MAX] = {
+ 	[DDP_COMPONENT_WDMA1] = MT2712_MUTEX_MOD_DISP_WDMA1,
+ };
+ 
++static const u8 mt6765_mutex_mod[DDP_COMPONENT_ID_MAX] = {
++	[DDP_COMPONENT_AAL0] = 13,
++	[DDP_COMPONENT_CCORR] = 12,
++	[DDP_COMPONENT_COLOR0] = 11,
++	[DDP_COMPONENT_DITHER0] = 15,
++	[DDP_COMPONENT_DSI0] = 16,
++	[DDP_COMPONENT_GAMMA] = 14,
++	[DDP_COMPONENT_OVL0] = 7,
++	[DDP_COMPONENT_OVL_2L0] = 8,
++	[DDP_COMPONENT_PWM0] = 19,
++	[DDP_COMPONENT_RDMA0] = 9,
++	[DDP_COMPONENT_WDMA0] = 10,
++};
++
+ static const u8 mt8167_mutex_mod[DDP_COMPONENT_ID_MAX] = {
+ 	[DDP_COMPONENT_AAL0] = MT8167_MUTEX_MOD_DISP_AAL,
+ 	[DDP_COMPONENT_CCORR] = MT8167_MUTEX_MOD_DISP_CCORR,
+@@ -724,6 +741,15 @@ static const struct mtk_mutex_data mt2712_mutex_driver_data = {
+ 	.mutex_sof_reg = MT2701_MUTEX0_SOF0,
+ };
+ 
++static const struct mtk_mutex_data mt6765_mutex_driver_data = {
++	.mutex_mod = mt6765_mutex_mod,
++	.mutex_sof = mt8183_mutex_sof,
++	.mutex_mod_reg = MT8183_MUTEX0_MOD0,
++	.mutex_sof_reg = MT8183_MUTEX0_SOF0,
++	.no_clk = true,
++	.has_dsi0_mod = true,
++};
++
+ static const struct mtk_mutex_data mt6795_mutex_driver_data = {
+ 	.mutex_mod = mt8173_mutex_mod,
+ 	.mutex_sof = mt6795_mutex_sof,
+@@ -853,19 +879,40 @@ void mtk_mutex_unprepare(struct mtk_mutex *mutex)
+ }
+ EXPORT_SYMBOL_GPL(mtk_mutex_unprepare);
+ 
++static void mtk_mutex_update_mod(struct mtk_mutex_ctx *mtx, unsigned int mutex_id,
++				 enum mtk_ddp_comp_id id, bool enable)
++{
++	unsigned int mod_id = mtx->data->mutex_mod[id];
++	unsigned int offset;
++	u32 reg;
++
++	if (mod_id < 32)
++		offset = DISP_REG_MUTEX_MOD(mtx->data->mutex_mod_reg, mutex_id);
++	else
++		offset = DISP_REG_MUTEX_MOD2(mutex_id);
++
++	reg = readl_relaxed(mtx->regs + offset);
++	if (enable)
++		reg |= BIT(mod_id % 32);
++	else
++		reg &= ~BIT(mod_id % 32);
++	writel_relaxed(reg, mtx->regs + offset);
++}
++
+ void mtk_mutex_add_comp(struct mtk_mutex *mutex,
+ 			enum mtk_ddp_comp_id id)
+ {
+ 	struct mtk_mutex_ctx *mtx = container_of(mutex, struct mtk_mutex_ctx,
+ 						 mutex[mutex->id]);
+-	unsigned int reg;
+ 	unsigned int sof_id;
+-	unsigned int offset;
+ 
+ 	WARN_ON(&mtx->mutex[mutex->id] != mutex);
+ 
+ 	switch (id) {
+ 	case DDP_COMPONENT_DSI0:
++		/* MT6765 needs DSI0 in MOD as well as the frame trigger. */
++		if (mtx->data->has_dsi0_mod)
++			mtk_mutex_update_mod(mtx, mutex->id, id, true);
+ 		sof_id = MUTEX_SOF_DSI0;
+ 		break;
+ 	case DDP_COMPONENT_DSI1:
+@@ -890,18 +937,7 @@ void mtk_mutex_add_comp(struct mtk_mutex *mutex,
+ 		sof_id = MUTEX_SOF_DP_INTF1;
+ 		break;
+ 	default:
+-		if (mtx->data->mutex_mod[id] < 32) {
+-			offset = DISP_REG_MUTEX_MOD(mtx->data->mutex_mod_reg,
+-						    mutex->id);
+-			reg = readl_relaxed(mtx->regs + offset);
+-			reg |= 1 << mtx->data->mutex_mod[id];
+-			writel_relaxed(reg, mtx->regs + offset);
+-		} else {
+-			offset = DISP_REG_MUTEX_MOD2(mutex->id);
+-			reg = readl_relaxed(mtx->regs + offset);
+-			reg |= 1 << (mtx->data->mutex_mod[id] - 32);
+-			writel_relaxed(reg, mtx->regs + offset);
+-		}
++		mtk_mutex_update_mod(mtx, mutex->id, id, true);
+ 		return;
+ 	}
+ 
+@@ -916,13 +952,14 @@ void mtk_mutex_remove_comp(struct mtk_mutex *mutex,
+ {
+ 	struct mtk_mutex_ctx *mtx = container_of(mutex, struct mtk_mutex_ctx,
+ 						 mutex[mutex->id]);
+-	unsigned int reg;
+-	unsigned int offset;
+ 
+ 	WARN_ON(&mtx->mutex[mutex->id] != mutex);
+ 
+ 	switch (id) {
+ 	case DDP_COMPONENT_DSI0:
++		if (mtx->data->has_dsi0_mod)
++			mtk_mutex_update_mod(mtx, mutex->id, id, false);
++		fallthrough;
+ 	case DDP_COMPONENT_DSI1:
+ 	case DDP_COMPONENT_DSI2:
+ 	case DDP_COMPONENT_DSI3:
+@@ -936,18 +973,7 @@ void mtk_mutex_remove_comp(struct mtk_mutex *mutex,
+ 						  mutex->id));
+ 		break;
+ 	default:
+-		if (mtx->data->mutex_mod[id] < 32) {
+-			offset = DISP_REG_MUTEX_MOD(mtx->data->mutex_mod_reg,
+-						    mutex->id);
+-			reg = readl_relaxed(mtx->regs + offset);
+-			reg &= ~(1 << mtx->data->mutex_mod[id]);
+-			writel_relaxed(reg, mtx->regs + offset);
+-		} else {
+-			offset = DISP_REG_MUTEX_MOD2(mutex->id);
+-			reg = readl_relaxed(mtx->regs + offset);
+-			reg &= ~(1 << (mtx->data->mutex_mod[id] - 32));
+-			writel_relaxed(reg, mtx->regs + offset);
+-		}
++		mtk_mutex_update_mod(mtx, mutex->id, id, false);
+ 		break;
+ 	}
+ }
+@@ -994,6 +1020,18 @@ void mtk_mutex_disable(struct mtk_mutex *mutex)
+ }
+ EXPORT_SYMBOL_GPL(mtk_mutex_disable);
+ 
++/* Puts the whole mutex block through its hardware reset, where it has one */
++int mtk_mutex_reset(struct mtk_mutex *mutex)
++{
++	struct mtk_mutex_ctx *mtx = container_of(mutex, struct mtk_mutex_ctx,
++						 mutex[mutex->id]);
++
++	WARN_ON(&mtx->mutex[mutex->id] != mutex);
++
++	return reset_control_reset(mtx->reset);
++}
++EXPORT_SYMBOL_GPL(mtk_mutex_reset);
++
+ void mtk_mutex_acquire(struct mtk_mutex *mutex)
+ {
+ 	struct mtk_mutex_ctx *mtx = container_of(mutex, struct mtk_mutex_ctx,
+@@ -1109,6 +1147,10 @@ static int mtk_mutex_probe(struct platform_device *pdev)
+ 			return dev_err_probe(dev, PTR_ERR(mtx->clk), "Failed to get clock\n");
+ 	}
+ 
++	mtx->reset = devm_reset_control_get_optional_exclusive(dev, NULL);
++	if (IS_ERR(mtx->reset))
++		return dev_err_probe(dev, PTR_ERR(mtx->reset), "Failed to get reset\n");
++
+ 	mtx->regs = devm_platform_get_and_ioremap_resource(pdev, 0, &regs);
+ 	if (IS_ERR(mtx->regs)) {
+ 		dev_err(dev, "Failed to map mutex registers\n");
+@@ -1129,6 +1171,7 @@ static int mtk_mutex_probe(struct platform_device *pdev)
+ static const struct of_device_id mutex_driver_dt_match[] = {
+ 	{ .compatible = "mediatek,mt2701-disp-mutex", .data = &mt2701_mutex_driver_data },
+ 	{ .compatible = "mediatek,mt2712-disp-mutex", .data = &mt2712_mutex_driver_data },
++	{ .compatible = "mediatek,mt6765-disp-mutex", .data = &mt6765_mutex_driver_data },
+ 	{ .compatible = "mediatek,mt6795-disp-mutex", .data = &mt6795_mutex_driver_data },
+ 	{ .compatible = "mediatek,mt8167-disp-mutex", .data = &mt8167_mutex_driver_data },
+ 	{ .compatible = "mediatek,mt8173-disp-mutex", .data = &mt8173_mutex_driver_data },
+diff --git a/include/linux/soc/mediatek/mtk-mutex.h b/include/linux/soc/mediatek/mtk-mutex.h
+index 635218e3ac68a268f5b04fb7ad8e4d2d6eb51484..1daf74f4661f70194c09dd2e8a7a10157da25e3a 100644
+--- a/include/linux/soc/mediatek/mtk-mutex.h
++++ b/include/linux/soc/mediatek/mtk-mutex.h
+@@ -75,6 +75,7 @@ void mtk_mutex_enable(struct mtk_mutex *mutex);
+ int mtk_mutex_enable_by_cmdq(struct mtk_mutex *mutex,
+ 			     void *pkt);
+ void mtk_mutex_disable(struct mtk_mutex *mutex);
++int mtk_mutex_reset(struct mtk_mutex *mutex);
+ void mtk_mutex_remove_comp(struct mtk_mutex *mutex,
+ 			   enum mtk_ddp_comp_id id);
+ void mtk_mutex_unprepare(struct mtk_mutex *mutex);
