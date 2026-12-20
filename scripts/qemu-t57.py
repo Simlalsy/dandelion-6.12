@@ -38,7 +38,7 @@ AUDIT_VENDOR_MARKERS = [
 ]
 
 
-def prepare_boot(tmp, machine, boot):
+def prepare_boot(tmp, machine, boot, dtb_path=DTB):
     size, addr, rsize, raddr, _, _, _, page, version = struct.unpack_from('<9I', boot, 8)
     if boot[:8] != b'ANDROID!' or (addr, page, version) != (0x40080000, 2048, 2):
         raise ValueError('unexpected Android v2 boot header')
@@ -52,9 +52,10 @@ def prepare_boot(tmp, machine, boot):
     image = gzip.decompress(boot[page:page + size])
     if image[56:60] != b'ARM\x64' or len(image) >= 0x3f80000:
         raise ValueError('unexpected AArch64 Image')
-    dtb = DTB.read_bytes()
-    if dtb[:4] != b'\xd0\x0d\xfe\xed' or image.count(dtb) != 1:
-        raise ValueError(f'expected exactly one embedded {DTB.name}')
+    dtb = dtb_path.read_bytes()
+    if (len(dtb) < 40 or dtb[:4] != b'\xd0\x0d\xfe\xed'
+            or int.from_bytes(dtb[4:8], 'big') != len(dtb) or image.count(dtb) != 1):
+        raise ValueError(f'expected exactly one embedded {dtb_path.name}')
     # Invalidate only the temporary Image's embedded FDT to retain the QEMU virt tree.
     (tmp / 'Image').write_bytes(image.replace(dtb, b'\0' + dtb[1:], 1))
     (tmp / 'ramdisk.gz').write_bytes(ramdisk)
@@ -220,6 +221,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('boot', type=Path)
     parser.add_argument('head', type=Path)
+    parser.add_argument('--embedded-dtb', type=Path, default=DTB,
+                        help='exact board DTB in the kernel (default: T56)')
     parser.add_argument('--capture-exit', action='store_true', help='require DONE/HOLD then the expected PID 1 exit panic')
     parser.add_argument('--android-foundations', action='store_true',
                         help='require T59 binderfs, permissive SELinux and Device Mapper control checks')
@@ -236,7 +239,7 @@ def main():
                '-m', '512M', '-display', 'none', '-nic', 'none', '-no-reboot']
     with tempfile.TemporaryDirectory() as directory:
         tmp = Path(directory)
-        cmd = prepare_boot(tmp, machine, boot)
+        cmd = prepare_boot(tmp, machine, boot, args.embedded_dtb)
         disk = make_disk(tmp, head, layout, args.live_android_audit)
         options = dict(capture_exit=args.capture_exit, foundations=args.android_foundations,
                        live_audit=args.live_android_audit)
