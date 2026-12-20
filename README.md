@@ -1,5 +1,7 @@
 # dandelion-6.12
 
+> **T61z 后续只读根因审计：** Beanpod/teei_daemon 静态依赖 Microtrust TEE 的 `/dev/isee_tee*`、`/dev/tz_vfs` 等厂商内核接口；当前 `#70` 仅有通用 OPTEE，未接入本地已有源码的 TEEI 300。动态 stderr 未捕获，退出路径属静态推断；未新增刷机或 TEE/keymaster 成功证据。详见 [TEE 依赖审计](docs/51-keymaster-beanpod-microtrust-tee-gap.md)。
+
 **将 Redmi 9A（`dandelion`，MediaTek MT6762G）的内核从厂商 Linux 4.19 移植到 AOSP ACK Linux 6.12。**
 
 这是面向贡献者与交接者的开源移植工程。目标是以 ACK `android16-6.12` 为骨架按需移植 dandelion 的 vendor 驱动，尽可能推进到 Android 可启动、可交互：4.19 的 vendor `.ko` 不能直接复用于 6.12，因此要逐层补齐运行时 FDT、pwrap/PMIC、时钟、电源域、IOMMU 与存储。仓库持续记录改动、可复现实验、真机证据和未解决问题，以真机可核对的证据为准，不把驱动绑定或离线通过等同于 Android 已启动。参见[移植计划](docs/00-plan.md)。
