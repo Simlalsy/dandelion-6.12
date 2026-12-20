@@ -11,6 +11,9 @@
 #ifdef T61_CANONICAL_ROOT
 #include <linux/errno.h>
 #endif
+#ifdef T61_OUTER_DM_LINEAR
+#include <linux/dm-ioctl.h>
+#endif
 
 typedef unsigned long size_t;
 struct extent { const char *name; __u64 offset, length; };
@@ -2211,8 +2214,174 @@ static void t61_log_init_status(const char *tag, long pid, int status, long wait
     send();
 }
 
+#ifdef T61_OUTER_DM_LINEAR
+struct t61y_load_buf {
+    struct dm_ioctl io;
+    struct dm_target_spec spec;
+    char params[16];
+};
+_Static_assert(sizeof(struct dm_ioctl) == 312, "T61Y dm_ioctl ABI");
+_Static_assert(sizeof(struct dm_target_spec) == 40, "T61Y dm_target_spec ABI");
+_Static_assert(sizeof(struct t61y_load_buf) == 368, "T61Y table load ABI");
+
+static void t61y_zero(void *ptr, size_t len)
+{
+    unsigned char *p = ptr;
+    for (size_t i = 0; i < len; i++) p[i] = 0;
+}
+
+static void t61y_copy_name(char *dst, const char *src)
+{
+    size_t i = 0;
+    while (i < DM_NAME_LEN - 1 && src[i]) {
+        dst[i] = src[i];
+        i++;
+    }
+}
+
+static void t61y_init_header(struct dm_ioctl *io, const char *name, __u32 data_size,
+                             __u32 data_start, __u32 target_count, __u32 flags)
+{
+    t61y_zero(io, data_size);
+    io->version[0] = 4;
+    io->version[1] = 0;
+    io->version[2] = 0;
+    io->data_size = data_size;
+    io->data_start = data_start;
+    io->target_count = target_count;
+    io->flags = flags;
+    t61y_copy_name(io->name, name);
+}
+
+static void t61y_params(char *out, unsigned long long start)
+{
+    static const char prefix[] = "179:38 ";
+    size_t n = 0;
+    while (prefix[n]) {
+        out[n] = prefix[n];
+        n++;
+    }
+    char rev[24];
+    size_t rn = 0;
+    if (!start) {
+        rev[rn++] = '0';
+    } else {
+        while (start) {
+            rev[rn++] = (char)('0' + start % 10);
+            start /= 10;
+        }
+    }
+    while (rn) out[n++] = rev[--rn];
+    out[n] = 0;
+}
+
+static void t61y_log(const char *op, const char *name, long ret, const struct dm_ioctl *io)
+{
+    put("<5>T61Y: DM op=");
+    put(op);
+    put(" name=");
+    put(name);
+    put(" ret=");
+    number(ret);
+    put(" errno=");
+    number(ret < 0 ? -ret : 0);
+    put(" dev=");
+    number((long)io->dev);
+    put(" flags=");
+    number((long)io->flags);
+    send();
+}
+
+static void t61y_dm_setup(void)
+{
+    static const struct {
+        const char *name;
+        unsigned long long start;
+        unsigned long long length;
+    } maps[] = {
+        {"system", 2048ULL, 4117224ULL},
+        {"vendor", 4119272ULL, 1059576ULL},
+        {"product", 5178848ULL, 1509792ULL},
+        {"odm", 6688640ULL, 2560ULL},
+        {"system_ext", 6691200ULL, 871304ULL},
+    };
+    static const char control0[] = "/dev/mapper/control";
+    static const char control1[] = "/dev/device-mapper";
+    const char *control = control0;
+    long fd = call(openat, AT_FDCWD, control, O_RDWR | O_CLOEXEC, 0, 0, 0);
+    if (fd < 0) {
+        control = control1;
+        fd = call(openat, AT_FDCWD, control, O_RDWR | O_CLOEXEC, 0, 0, 0);
+    }
+    put("<5>T61Y: DM control path=");
+    put(control);
+    put(" fd=");
+    number(fd);
+    send();
+    if (fd < 0) return;
+    long created = 0, loaded = 0, resumed = 0, active_ro = 0;
+    for (size_t i = 0; i < sizeof(maps) / sizeof(maps[0]); i++) {
+        struct dm_ioctl io;
+        t61y_init_header(&io, maps[i].name, 312, 0, 0, 0);
+        long ret = ioctl(fd, DM_DEV_CREATE, &io);
+        t61y_log("create", maps[i].name, ret, &io);
+        if (ret) continue;
+        created++;
+        struct t61y_load_buf load;
+        t61y_init_header(&load.io, maps[i].name, 368, 312, 1, DM_READONLY_FLAG);
+        load.spec.sector_start = 0;
+        load.spec.length = maps[i].length;
+        load.spec.status = 0;
+        load.spec.next = 0;
+        static const char target_type[] = "linear";
+        for (size_t j = 0; j < sizeof(target_type); j++) load.spec.target_type[j] = target_type[j];
+        t61y_params(load.params, maps[i].start);
+        ret = ioctl(fd, DM_TABLE_LOAD, &load);
+        t61y_log("load", maps[i].name, ret, &load.io);
+        if (ret) continue;
+        loaded++;
+        t61y_init_header(&io, maps[i].name, 312, 0, 0, 0);
+        ret = ioctl(fd, DM_DEV_SUSPEND, &io);
+        t61y_log("resume", maps[i].name, ret, &io);
+        if (ret) continue;
+        resumed++;
+        t61y_init_header(&io, maps[i].name, 312, 0, 0, 0);
+        ret = ioctl(fd, DM_DEV_STATUS, &io);
+        t61y_log("status", maps[i].name, ret, &io);
+        long ok = ret == 0 && io.dev != 0 &&
+                  (io.flags & (DM_READONLY_FLAG | DM_ACTIVE_PRESENT_FLAG)) ==
+                      (DM_READONLY_FLAG | DM_ACTIVE_PRESENT_FLAG) &&
+                  !(io.flags & DM_SUSPEND_FLAG);
+        put("<5>T61Y: DM VERIFY name=");
+        put(maps[i].name);
+        put(" active_ro=");
+        number(ok);
+        put(" dev=");
+        number((long)io.dev);
+        put(" flags=");
+        number((long)io.flags);
+        send();
+        if (ok) active_ro++;
+    }
+    put("<5>T61Y: DM_SUMMARY created=");
+    number(created);
+    put(" loaded=");
+    number(loaded);
+    put(" resumed=");
+    number(resumed);
+    put(" active_ro=");
+    number(active_ro);
+    put(" expected=5");
+    send();
+    close(fd);
+}
+#endif
+
 static void t61_probe_init_child(void)
 {
+#ifdef T61_OUTER_DM_LINEAR
+    t61y_dm_setup();
+#endif
 #ifdef T61_READONLY_SUID_ROOTS
     put("<5>T61P: ROOTS ro=1 nodev=1 nosuid=0 noexec=0 mounts=");
     number(t61_mounts);
