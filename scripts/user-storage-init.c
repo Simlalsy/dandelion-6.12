@@ -1600,6 +1600,24 @@ static __attribute__((noreturn)) void t61_init_child(void)
         number(d_shm);
         send();
 #endif
+#ifdef T61_INIT_DEVPTY
+        long m_pts = call(mount, "devpts", "/dev/pts", "devpts", 0,
+                          "mode=0620,ptmxmode=0666,gid=5", 0);
+        long n_ptmx = call(mknodat, AT_FDCWD, "/dev/ptmx", S_IFCHR | 0666, 0x502L, 0, 0);
+        long pty_fd = -1;
+        if (!m_pts && !n_ptmx) {
+            pty_fd = call(openat, AT_FDCWD, "/dev/ptmx", O_RDWR | O_NOCTTY | O_CLOEXEC,
+                          0, 0, 0);
+            if (pty_fd >= 0) close(pty_fd);
+        }
+        put("<5>T61L: DEVPTY mount=");
+        number(m_pts);
+        put(" ptmx=");
+        number(n_ptmx);
+        put(" open=");
+        number(pty_fd);
+        send();
+#endif
     }
     put("<5>T61E: DEV umount=");
     number(u_dev);
