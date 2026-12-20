@@ -2,7 +2,7 @@
 
 > **最新真机结果 · T63 / Linux 6.12 `#74`**　Microtrust 驱动到达 `TEEI_BOOT_OK`，真实 `/data` 挂载成功，但 `vold` 在初始化用户存储时报告版本不匹配。**尚未进入 Android 界面。** [实机时间线、写盘范围与恢复状态](docs/56-teei-t63-hardware.md)
 
-> **离线进展 · T65 / `#77`**　[六组 QEMU 对照](docs/58-f2fs-quota-qemu.md)复现了 F2FS 配额 `-3`，内建 `QFMT_V2` 后，干净合成盘可正确记账。已有检查标志的副本仍需单独处理。此前 [T64 / T64b](docs/57-teei-kernel-client-and-loader.md) 完成了 TEEI 客户端和加载器回归。`#75` 至 `#77` 均未上机。
+> **离线进展 · T66 / `#78`**　沿用真机的 `cgroup_disable=pressure` 参数时，QEMU 中可注册系统级内存压力触发器，也能挂载旧版 cpuset 和 memory 控制器。`schedtune` 仍不可用，真实 `lmkd` 未验证。[四组对照与复现](docs/59-pressure-cgroups-qemu.md) · [T65 配额记账](docs/58-f2fs-quota-qemu.md) · [T64 内核客户端](docs/57-teei-kernel-client-and-loader.md)。`#75` 至 `#78` 均未上机。
 
 **将 Redmi 9A（`dandelion`，MediaTek MT6762G）的内核从厂商 Linux 4.19 移植到 AOSP ACK Linux 6.12。**
 
