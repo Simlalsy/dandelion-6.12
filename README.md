@@ -1,5 +1,40 @@
 # dandelion-6.12
 
+## T57 · 只读 Android 存储探针 / Read-only Android storage probe
+
+**离线验收通过。** T57 沿用 T56 的 #68 内核、两份设备树和启动参数。只替换诊断 ramdisk，并更新对应的长度和镜像 ID。恢复环境只读检查确认这台非 A/B 设备的 `super` 为 4.5 GiB，slot 0 的主备元数据一致，五个目标分区均为单段 ext4。slot 1 的内容不同，探针不使用它。
+
+[布局生成器](scripts/t57_layout.py) 校验 geometry、LP 10.0 校验和、分区名、只读属性及不重叠的边界。实机快照通过，15 个异常输入被拒绝。[静态 PID 1](scripts/user-storage-init.c) 在启动时复核板型、GPT 标签、容量、主备有效元数据和全部超级块。依次对 `system`、`vendor`、`product`、`system_ext`、`odm` 建立只读、限长、自动释放的 loop 映射，用 `ro,noload,nodev,nosuid,noexec,nosymfollow,noatime` 挂载，检查文件后卸载。只读取 `system/bin/init` 的 ELF 头和若干文件的首字节。无需执行 Android 程序或访问 `userdata`、`metadata`、`cache`。该诊断不验证 AVB 或 dm-verity。
+
+[QEMU 回归](scripts/qemu-t57.py) 使用临时的 ARM64 Image 副本切换到 virt 设备树，直接加载候选中的 ramdisk。虚拟磁盘使用已核验的 LP 布局和合成的 ext4 文件。正常组验证五次挂载和卸载、模拟的 AArch64 init 头、init.rc、五个 build.prop 以及第 2、35 秒的存活标记。损坏备份元数据、ext4 需要日志恢复和缺盘三组均零挂载，并在第 2 秒仍有存活标记。四组均通过。手机上的硬件看门狗行为需单独验证。
+
+<details>
+<summary>离线复现与取证 / Reproduction and evidence</summary>
+
+从仓库根目录在 Linux 下运行。准备 T56 的 ACK 源码、已验证的 T56 boot 模板及其板级 DTB。在本地 `out/t57-lp-head.bin` 保留目标设备 `super` 的前 67 个 4096 字节块（274,432 字节）。私有快照、生成头文件、镜像和原始日志均留在 `out/`。
+
+```sh
+K=/root/src/ack-6.12-t48
+make -C "$K" ARCH=arm64 LLVM=1 headers
+python3 -B scripts/t57_layout.py out/t57-lp-head.bin out/t57-layout.h
+clang --target=aarch64-linux-gnu -Os -std=gnu11 -Wall -Wextra -Werror \
+  -ffreestanding -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables \
+  -fno-pic -fno-pie -nostdlib -static -fuse-ld=lld -Wl,-e,_start -Wl,--build-id=none \
+  -Wl,-z,max-page-size=4096 -isystem "$K/usr/include" -Iout \
+  scripts/user-storage-init.c -o out/t57-init.elf
+python3 -B scripts/pack-miniuser-boot.py out/boot-t56-scpsys-infracfg-diag.img out/t57-init.elf \
+  --prefix out/t57-system-ro --boot out/boot-t57-system-ro.img
+python3 -B scripts/qemu-t57.py out/boot-t57-system-ro.img out/t57-lp-head.bin
+```
+
+本次候选 11,091,968 字节，SHA-256 `df5be93ab3d65d577e7efec8b0e9546bfbe007684e4b9716057402b8fdd71aad`。gzip ramdisk 4,217 字节。逐字节核对内核、命令行、载入地址、厂商 DTB、尾部和 newc 内的 init。生成结果依赖本机 LP 布局和工具链。
+
+真机操作遵循[刷机安全记录](docs/15-flash-safety.md)。本候选没有 ADB、显示界面或自动回滚。完成检查或拒绝访问后，PID 1 都会休眠驻留。操作者需在场用音量上和电源键手动返回 recovery，取证后用当次完整备份还原 boot 并复核三分区。抓到 expdb 后运行 `python3 -B scripts/t57-console.py out/expdb-after-t57.bin`。该工具只读取 6.12 活动控制台环。缺少本次 T57 专属标记时，不能从内核版本或旧 panic 推断测试结果。35 秒存活需单独确认 `ALIVE seconds=35`。
+
+</details>
+
+The four QEMU cases passed with the candidate ramdisk. The clean fixture reached the 35-second heartbeat after five read-only mounts and unmounts. All three rejection cases kept PID 1 alive without mounting any partition. Android init was inspected as data only. Device recovery requires a person at the hardware keys.
+
 > **2026-12-20 最新真机结果 — T56 驱动层成功：** 单独授权的 T56（#68，仅给 MD1/CONN/MFG 补 `mediatek,infracfg`）在真机上完成整个 SCPSYS 探测：`mfg`、嵌套 `mfg_core0` 上电返回 0，输出 `scpsys provider added`，T55 的空 regmap Oops 不再出现；运行时还看到 `cam/isp/vcodec/disp` 域实际成功 `power_off done`。随后 `mtk-iommu 10205000.m4u` 成功绑定四个 SMI LARB，`smi_common`、四个时钟驱动全部 bound，平台设备统计 **63 个中 29 个 bound、`devices_deferred` 为 0 行**，诊断完成 **643 条记录**。用户报告设备仍反复重启，最后由用户**手动重启回 recovery**；并观察到类似之前的**黑屏但背光仍亮**。日志表明本轮 T56 驱动和诊断已走完：ramdisk 的 PID1 按设计退出触发 `Attempted to kill init` panic，boot 未还原前再次启动会重复同一诊断；显示域被运行时关断而无 DRM/背光控制，可能与用户观察的黑屏/背光有关，尚未证实。取证后已还原并核验原厂 boot，设备留 recovery；驱动绑定成功不等于显示或 Android 用户态已打通。详见 **[T56 真机结果](docs/26-t56-hardware-result.md)**。 / **Latest hardware result — T56 passes at driver level:** T56 (#68, adding the missing `mediatek,infracfg` references for MD1/CONN/MFG) completed the full SCPSYS probe on hardware: `mfg` and nested `mfg_core0` powered on, `scpsys provider added` appeared, and the T55 NULL-regmap Oops was gone. Runtime calls also powered off `cam/isp/vcodec/disp` successfully. `mtk-iommu 10205000.m4u` then bound all four SMI LARBs; `smi_common`, all four clock providers and SCPSYS are bound, **29 of 63 platform devices bound, `devices_deferred` has 0 lines**, and diagnostics completed **643 records**. The user reports repeated reboots ending with a **manual return to recovery**, plus the same kind of **black screen with backlight still on**. The captured log shows T56's driver/diagnostic run completed: diagnostic PID1 intentionally exited, triggering `Attempted to kill init`; until the original boot is restored, each reboot repeats that same diagnostic. Runtime power-down of unused display-related domains without a DRM/backlight driver is a plausible, unproven link to the observed black screen/backlight. After capture the original boot was restored and verified; the device remains in recovery. Driver binding is not display or Android userspace bring-up. See **[T56 hardware result](docs/26-t56-hardware-result.md)**.
 
 > **2026-12-20 后续真机更新 — T55：** T55（#67，T54 基础上开启 `CONFIG_MTK_SCPSYS_PM_DOMAINS=y` 并仅加 `T55:` 探针）已获单独授权上机。真机日志显示 SCPSYS 依次完成 DPY、DISP、ISP、CAM、VCODEC、IFR、MFG_ASYNC 上电，随后在 `mfg` 域释放总线保护时因 `pd->infracfg == NULL` 触发 NULL 指针 Oops（`regmap_write ← scpsys_bus_protect_clear`）。设备出现多次重启，**最后由用户手动长按恢复至 recovery**，并非自动稳定回滚；取证后已还原并核验原厂 boot。根因是 ACK 6.12 旧式驱动要求每个 domain 节点提供 `mediatek,infracfg`，而 MT6765 DTS 的 MD1/CONN/MFG 三个带 INFRA 总线保护的域缺少该属性。下一离线修复 T56（#68）只补这三个 phandle 引用，32,157 字节新 DTB 已重新编入并验收；随后已获单独授权完成真机测试，见上方 T56 最新结果。详见 **[T55 真机结果](docs/24-t55-hardware-result.md)** 与 **[T56 离线候选](docs/25-t56-scpsys-infracfg-candidate.md)**。 / **Later hardware update — T55:** T55 (#67, T54 plus `CONFIG_MTK_SCPSYS_PM_DOMAINS=y` and logging-only `T55:` probes) was separately authorized and booted. Hardware logs show SCPSYS completing power-on for DPY, DISP, ISP, CAM, VCODEC, IFR and MFG_ASYNC, then hitting a NULL-pointer Oops in `mfg` bus-protection release because `pd->infracfg == NULL` (`regmap_write ← scpsys_bus_protect_clear`). The device rebooted repeatedly and was **manually returned to recovery by the user**, not automatically rolled back; after capture the original boot was restored and verified. The ACK 6.12 driver expects `mediatek,infracfg` on each protected domain, but the MD1/CONN/MFG nodes in the MT6765 DTS omit it. Offline T56 (#68) adds only those three phandle properties and embeds the rebuilt 32,157-byte DTB; it passed static verification and was later separately authorized and booted; see the latest T56 result above. See **[T55 hardware result](docs/24-t55-hardware-result.md)** and **[T56 offline candidate](docs/25-t56-scpsys-infracfg-candidate.md)**.
