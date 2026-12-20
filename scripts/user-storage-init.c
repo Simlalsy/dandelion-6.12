@@ -1541,6 +1541,14 @@ static __attribute__((noreturn)) void t61_init_child(void)
     number(m_mnt);
     send();
 #endif
+#ifdef T61_INIT_SELINUXFS
+    long m_selinux = call(mount, "selinuxfs", "/sys/fs/selinux", "selinuxfs", 0, 0, 0);
+    put("<5>T61J: MOUNT source=selinuxfs target=/sys/fs/selinux ret=");
+    number(m_selinux);
+    put(" errno=");
+    number(m_selinux < 0 ? -m_selinux : 0);
+    send();
+#endif
     put("<5>T61E: EXEC name=init pid=");
     number(pid);
     send();
