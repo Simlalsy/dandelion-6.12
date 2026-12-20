@@ -696,6 +696,257 @@ static long t61_check_payload_ext4(int fd, __u64 offset, __u64 size)
     return (le32(sb + 56) & 0xffff) == 0xef53 ? 0 : -ENOEXEC;
 }
 
+#ifdef T61_ROOT_DISCOVERY
+struct t61_dirent64 {
+    __u64 d_ino;
+    __s64 d_off;
+    unsigned short d_reclen;
+    unsigned char d_type;
+    char d_name[];
+};
+
+static const char *const t61_lib64_wanted[] = {
+    "libc.so", "libm.so", "libdl.so", "libbase.so", "libc++.so", "bootstrap",
+};
+static const char *const t61_link_paths[] = {
+    "/system/bin/toybox",
+    "/system/bin/linker64",
+    "/system/bin/linker",
+    "/system/bin/bootstrap/linker64",
+    "/system/lib64/libc.so",
+    "/system/lib64/libm.so",
+    "/system/lib64/libdl.so",
+    "/system/lib64/libbase.so",
+    "/system/lib64/libc++.so",
+    "/system/apex",
+    "/system/apex/com.android.runtime.apex",
+    "/system/build.prop",
+};
+static const char *const t61_regular_paths[] = {
+    "/system/bin/toybox",
+    "/system/system/bin/toybox",
+    "/system/bin/init",
+    "/system/bin/linker64",
+    "/system/bin/linker",
+    "/system/bin/bootstrap/linker64",
+    "/system/lib64/libc.so",
+    "/system/lib64/libm.so",
+    "/system/lib64/libdl.so",
+    "/system/lib64/libbase.so",
+    "/system/lib64/libc++.so",
+    "/system/apex/com.android.runtime.apex",
+    "/system/build.prop",
+};
+static __u64 t61_dirbuf[512];
+static char t61_apex_fallback[160];
+
+static int t61_named(const char *name, int len, const char *wanted)
+{
+    int i = 0;
+    while (wanted[i]) {
+        if (i >= len || name[i] != wanted[i]) return 0;
+        i++;
+    }
+    return i == len;
+}
+
+static int t61_lib64_interesting(const char *name, int len)
+{
+    for (size_t i = 0; i < sizeof(t61_lib64_wanted) / sizeof(t61_lib64_wanted[0]); i++)
+        if (t61_named(name, len, t61_lib64_wanted[i])) return 1;
+    return 0;
+}
+
+static int t61_apex_interesting(const char *name, int len)
+{
+    static const char prefix[] = "com.android.runtime";
+    static const char suffix[] = ".apex";
+    int p = sizeof(prefix) - 1, s = sizeof(suffix) - 1;
+    if (len < p + s) return 0;
+    for (int i = 0; i < p; i++) if (name[i] != prefix[i]) return 0;
+    for (int i = 0; i < s; i++) if (name[len - s + i] != suffix[i]) return 0;
+    return 1;
+}
+
+static int t61_safe_name(const char *name, int len)
+{
+    if (len <= 0 || len > 127) return 0;
+    if (len == 1 && name[0] == '.') return 0;
+    if (len == 2 && name[0] == '.' && name[1] == '.') return 0;
+    for (int i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)name[i];
+        if (c < 0x21 || c > 0x7e || c == '/' || c == '=') return 0;
+    }
+    return 1;
+}
+
+static void t61_scan_packages(const char *path, int lib64)
+{
+    int fd = call(openat, AT_FDCWD, path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK,
+                  0, 0, 0);
+    const char *tag = lib64 ? "lib64" : "apex";
+    if (fd < 0) {
+        put("<5>T57: DISC ");
+        put(tag);
+        put(" err=");
+        number(fd);
+        send();
+        if (lib64) put("<5>T57: DISC lib64 count=0 shown=0");
+        else put("<5>T57: DISC apex match=none total=0 shown=0");
+        send();
+        return;
+    }
+    long total = 0, shown = 0, error = 0;
+    int matched = 0;
+    for (;;) {
+        long got = call(getdents64, fd, t61_dirbuf, sizeof(t61_dirbuf), 0, 0, 0);
+        if (got < 0) {
+            error = got;
+            break;
+        }
+        if (!got) break;
+        long off = 0;
+        while (off < got) {
+            if (got - off < 20) {
+                error = -EIO;
+                break;
+            }
+            struct t61_dirent64 *entry = (struct t61_dirent64 *)((unsigned char *)t61_dirbuf + off);
+            unsigned int record = entry->d_reclen;
+            if (record < 20 || (long)record > got - off) {
+                error = -EIO;
+                break;
+            }
+            long available = (long)record - 19, len = 0;
+            while (len < available && entry->d_name[len]) len++;
+            if (len > 0 && len < available && t61_safe_name(entry->d_name, (int)len)) {
+                if (lib64) {
+                    if (t61_lib64_interesting(entry->d_name, (int)len)) {
+                        total++;
+                        if (shown < 32) {
+                            put("<5>T57: DISC lib64 name=");
+                            put(entry->d_name);
+                            send();
+                            shown++;
+                        }
+                    }
+                } else {
+                    total++;
+                    if (shown < 32) {
+                        put("<5>T57: DISC apex name=");
+                        put(entry->d_name);
+                        send();
+                        shown++;
+                    }
+                    if (!matched && t61_apex_interesting(entry->d_name, (int)len)) {
+                        static const char prefix[] = "system/apex/";
+                        int pos = 0;
+                        while (prefix[pos]) {
+                            t61_apex_fallback[pos] = prefix[pos];
+                            pos++;
+                        }
+                        if (pos + len + 1 <= (long)sizeof(t61_apex_fallback)) {
+                            for (long j = 0; j < len; j++)
+                                t61_apex_fallback[pos + j] = entry->d_name[j];
+                            t61_apex_fallback[pos + len] = 0;
+                            matched = 1;
+                        }
+                    }
+                }
+            }
+            off += (long)record;
+        }
+        if (error) break;
+    }
+    close(fd);
+    if (error) {
+        put("<5>T57: DISC ");
+        put(tag);
+        put(" err=");
+        number(error);
+        send();
+    }
+    if (lib64) {
+        put("<5>T57: DISC lib64 count=");
+        number(total);
+        put(" shown=");
+        number(shown);
+        send();
+    } else {
+        put("<5>T57: DISC apex match=");
+        if (matched) put(t61_apex_fallback + 12);
+        else put("none");
+        put(" total=");
+        number(total);
+        put(" shown=");
+        number(shown);
+        send();
+    }
+}
+
+static void t61_discover_links(int root)
+{
+    char target[96];
+    for (size_t i = 0; i < sizeof(t61_link_paths) / sizeof(t61_link_paths[0]); i++) {
+        const char *logical = t61_link_paths[i];
+        long got = call(readlinkat, root, logical + 1, target, sizeof(target) - 1, 0, 0);
+        put("<5>T57: DISC link path=");
+        put(logical);
+        put(" ret=");
+        number(got);
+        if (got >= 0) {
+            long n = got;
+            if (n > (long)sizeof(target) - 1) n = (long)sizeof(target) - 1;
+            for (long j = 0; j < n; j++) {
+                unsigned char c = (unsigned char)target[j];
+                if (c < 0x20 || c > 0x7e) target[j] = '?';
+            }
+            target[n] = 0;
+            put(" target=");
+            put(target);
+            if (n == (long)sizeof(target) - 1) put(" truncated=1");
+        }
+        send();
+    }
+}
+
+static void t61_discover_regular(int root)
+{
+    for (size_t i = 0; i < sizeof(t61_regular_paths) / sizeof(t61_regular_paths[0]); i++) {
+        const char *logical = t61_regular_paths[i];
+        __u64 bytes = 0;
+        int fd = t61_open_regular(root, logical + 1, &bytes);
+        put("<5>T57: DISC reg path=");
+        put(logical);
+        if (fd >= 0) {
+            put(" ok=1 bytes=");
+            number((long)bytes);
+            close(fd);
+        } else {
+            put(" ok=0 err=");
+            number(fd);
+        }
+        send();
+    }
+}
+
+static void t61_discover_root(void)
+{
+    t61_scan_packages("/newroot/system/apex", 0);
+    t61_scan_packages("/newroot/system/lib64", 1);
+    int root = open_ro("/newroot");
+    if (root < 0) {
+        put("<5>T57: DISC root err=");
+        number(root);
+        send();
+        return;
+    }
+    t61_discover_links(root);
+    t61_discover_regular(root);
+    close(root);
+}
+#endif
+
 static void t61_prepare_apex(void)
 {
     if (!t61_root_mounted[0]) {
@@ -726,6 +977,33 @@ static void t61_prepare_apex(void)
     }
     __u64 apex_bytes = 0;
     int apex = t61_open_regular(root, "system/apex/com.android.runtime.apex", &apex_bytes);
+#ifdef T61_ROOT_DISCOVERY
+    if (apex < 0) {
+        long first_err = apex;
+        if (!t61_apex_fallback[0]) {
+            close(root);
+            t61_log_apex_fail("apex_open_nomatch", first_err);
+            return;
+        }
+        apex = t61_open_regular(root, t61_apex_fallback, &apex_bytes);
+        if (apex < 0) {
+            long fallback_err = apex;
+            close(root);
+            put("<5>T57: DISC apex fallback name=");
+            put(t61_apex_fallback + 12);
+            put(" ok=0 err=");
+            number(fallback_err);
+            send();
+            t61_log_apex_fail("apex_fallback_open", fallback_err);
+            return;
+        }
+        put("<5>T57: DISC apex fallback name=");
+        put(t61_apex_fallback + 12);
+        put(" ok=1 bytes=");
+        number((long)apex_bytes);
+        send();
+    }
+#endif
     close(root);
     if (apex < 0) {
         t61_log_apex_fail("apex_open", apex);
@@ -836,9 +1114,19 @@ static __attribute__((noreturn)) void t61_child(void)
     number(pid);
     send();
     ret = call(execve, "/system/bin/toybox", t61_argv, t61_envp, 0, 0, 0);
-    put("<5>T61: EXEC ret=");
-    number(ret);
-    send();
+#ifdef T61_ROOT_DISCOVERY
+    if (ret == -ENOENT) {
+        put("<5>T61: EXEC ret=");
+        number(ret);
+        put(" note=file_or_interpreter_unreachable");
+        send();
+    } else
+#endif
+    {
+        put("<5>T61: EXEC ret=");
+        number(ret);
+        send();
+    }
     call(exit_group, 127, 0, 0, 0, 0, 0);
     __builtin_unreachable();
 }
@@ -964,6 +1252,9 @@ static void t61_canonical_root(void)
         return;
     }
     t61_mount_root(super);
+#ifdef T61_ROOT_DISCOVERY
+    t61_discover_root();
+#endif
     t61_prepare_apex();
     if (t61_root_mounted[0]) {
         t61_probe_toybox();
