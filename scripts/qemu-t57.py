@@ -21,6 +21,7 @@ DISK = ['-drive', 'file=vd.raw,format=raw,if=none,id=vd,readonly=on',
         '-device', 'virtio-blk-device,drive=vd']
 FALLBACK = 'T47FDT: embedded board FDT failed validation; keeping bootloader FDT'
 FATAL = ('Kernel panic', 'Internal error:', 'BUG:', 'WARNING:', 'Oops:')
+PANIC = 'Kernel panic - not syncing: Attempted to kill init! exitcode=0x00000000'
 
 
 def prepare_boot(tmp, machine, boot):
@@ -87,9 +88,13 @@ def make_disk(tmp, head, layout):
     return disk
 
 
-def check_log(log, reject):
+def check_log(log, reject, capture_exit=False):
     for fault in FATAL:
-        if fault in log:
+        if capture_exit and fault == 'Kernel panic':
+            panics = [line for line in log.splitlines() if 'Kernel panic' in line]
+            if not panics or any(PANIC not in line for line in panics):
+                raise ValueError('unexpected kernel panic')
+        elif fault in log:
             raise ValueError(fault)
     expected = [FALLBACK, 'T57: ENTER pid=1']
     if reject:
@@ -105,9 +110,13 @@ def check_log(log, reject):
                 expected += ['T57: INIT elf64=1', 'T57: INIT rc=1']
             expected += [f'T57: FILE {name} build.prop=1', f'T57: UMOUNT {name} ret=0']
         expected.append('T57: DONE mounted=5 init=1')
-    expected += ['T57: HOLD pid=1', 'T57: ALIVE seconds=2']
-    if not reject:
-        expected.append('T57: ALIVE seconds=35')
+    expected += ['T57: HOLD pid=1']
+    if capture_exit:
+        expected += ['T57: EXIT pid1 reason=diagnostic-complete after_s=2', PANIC]
+    else:
+        expected += ['T57: ALIVE seconds=2']
+        if not reject:
+            expected.append('T57: ALIVE seconds=35')
     pos = 0
     for marker in expected:
         index = log.find(marker, pos)
@@ -116,17 +125,23 @@ def check_log(log, reject):
         pos = index + len(marker)
 
 
-def run_case(tmp, cmd, reject=None):
+def run_case(tmp, cmd, reject=None, capture_exit=False):
     serial = tmp / 'serial.log'
     serial.write_bytes(b'')
     label = reject or 'clean'
     with sp.Popen(cmd, cwd=tmp, stdin=sp.DEVNULL, stdout=sp.DEVNULL) as vm:
         try:
-            wait_seconds = 2 if reject else 35
+            wait_seconds = 2 if reject or capture_exit else 35
             deadline = time.monotonic() + wait_seconds + 30
             while vm.poll() is None and time.monotonic() < deadline:
                 log = serial.read_text(errors='replace')
-                if f'T57: ALIVE seconds={wait_seconds}' in log or any(fault in log for fault in FATAL):
+                fault = any(f in log for f in FATAL if not (capture_exit and f == 'Kernel panic'))
+                if capture_exit:
+                    fault |= any('Kernel panic' in line and PANIC not in line for line in log.splitlines())
+                    done = PANIC in log
+                else:
+                    done = f'T57: ALIVE seconds={wait_seconds}' in log
+                if done or fault:
                     break
                 time.sleep(0.1)
         finally:
@@ -134,19 +149,23 @@ def run_case(tmp, cmd, reject=None):
                 vm.terminate()
     log = serial.read_text(errors='replace')
     try:
-        check_log(log, reject)
+        check_log(log, reject, capture_exit)
     except ValueError as exc:
         lines = log.splitlines()
         relevant = [s for s in lines if 'T57:' in s or any(f in s for f in FATAL)]
         tail = '\n'.join(s[:200] for s in (relevant or lines)[-10:])
         raise ValueError(f'{label}: {exc}\n{tail}') from exc
-    print(f'PASS {label}: mounted={0 if reject else 5} init={int(not reject)} HOLD ALIVE', flush=True)
+    if capture_exit:
+        print(f'PASS capture-exit {label}: mounted={0 if reject else 5} init={int(not reject)} HOLD EXIT PANIC', flush=True)
+    else:
+        print(f'PASS {label}: mounted={0 if reject else 5} init={int(not reject)} HOLD ALIVE', flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('boot', type=Path)
     parser.add_argument('head', type=Path)
+    parser.add_argument('--capture-exit', action='store_true', help='require DONE/HOLD then the expected PID 1 exit panic')
     args = parser.parse_args()
     boot, head = args.boot.read_bytes(), args.head.read_bytes()
     layout = parse_layout(head)
@@ -156,11 +175,11 @@ def main():
         tmp = Path(directory)
         cmd = prepare_boot(tmp, machine, boot)
         disk = make_disk(tmp, head, layout)
-        run_case(tmp, cmd + DISK)
+        run_case(tmp, cmd + DISK, capture_exit=args.capture_exit)
         with disk.open('r+b', buffering=0) as f:
             f.seek(MIB + BACKUP)
             f.write(bytes([head[BACKUP] ^ 1]))
-            run_case(tmp, cmd + DISK, 'metadata')
+            run_case(tmp, cmd + DISK, 'metadata', capture_exit=args.capture_exit)
             f.seek(MIB + BACKUP)
             f.write(head[BACKUP:BACKUP + 1])
             flags = MIB + layout['system'][0] + 1024 + 96
@@ -168,8 +187,8 @@ def main():
             incompat = f.read(1)[0]
             f.seek(flags)
             f.write(bytes([incompat | 4]))
-        run_case(tmp, cmd + DISK, 'ext4')
-        run_case(tmp, cmd, 'device')
+        run_case(tmp, cmd + DISK, 'ext4', capture_exit=args.capture_exit)
+        run_case(tmp, cmd, 'device', capture_exit=args.capture_exit)
 
 
 if __name__ == '__main__':

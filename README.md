@@ -8,6 +8,8 @@
 
 [QEMU 回归](scripts/qemu-t57.py) 使用临时的 ARM64 Image 副本切换到 virt 设备树，直接加载候选中的 ramdisk。虚拟磁盘使用已核验的 LP 布局和合成的 ext4 文件。正常组验证五次挂载和卸载、模拟的 AArch64 init 头、init.rc、五个 build.prop 以及第 2、35 秒的存活标记。损坏备份元数据、ext4 需要日志恢复和缺盘三组均零挂载，并在第 2 秒仍有存活标记。四组均通过。手机上的硬件看门狗行为需单独验证。
 
+**取证变体 T58：** 为区分“驻留日志未保留”和“T57 探针没有实际运行”，[T58 取证退出变体](docs/28-t58-evidence-capture.md) 复用完全相同的只读检查，通过编译期开关让 PID 1 在打印 `DONE`、`HOLD` 并等待 2 秒后主动退出，用已知的内核 panic／看门狗路径强制留下新证据。T57 常驻 ELF 重编后 SHA-256 不变，默认 QEMU 四组仍通过；T58 ELF 在 QEMU 中正常组完成五挂载后退出、三个异常组零挂载后退出，四组均通过。T58 候选 `out/boot-t58-system-ro-capture.img` 尚未获真机授权，需要现场手动恢复。详见 [T56 真机结果](docs/26-t56-hardware-result.md)。
+
 <details>
 <summary>离线复现与取证 / Reproduction and evidence</summary>
 

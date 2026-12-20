@@ -7,6 +7,7 @@ import struct
 from pathlib import Path
 
 payload = runpy.run_path(str(Path(__file__).with_name('decode-bringup-ladder.py')))['payload']
+PANIC = b'Kernel panic - not syncing: Attempted to kill init! exitcode=0x00000000'
 
 
 def console(expdb):
@@ -31,6 +32,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('expdb', type=Path)
     ap.add_argument('--save-local', type=Path, help='new private console file, may contain identifiers')
+    ap.add_argument('--capture-exit', action='store_true', help='require T57 DONE/HOLD then an intentional PID 1 exit panic')
     args = ap.parse_args()
     log = console(args.expdb.read_bytes())
     if args.save_local:
@@ -44,7 +46,13 @@ def main():
         raise SystemExit('no T57 PID 1 evidence in the active console')
     for line in markers:
         print('T57:', line.decode('ascii'))
-    if any(tag in latest for tag in (b'Kernel panic', b'Internal error: Oops', b'BUG:')):
+    if any(tag in latest for tag in (b'Internal error: Oops', b'BUG:')):
+        raise SystemExit('kernel fault in the captured boot')
+    if args.capture_exit:
+        panics = [line for line in latest.splitlines() if b'Kernel panic' in line]
+        if not panics or any(PANIC not in line for line in panics):
+            raise SystemExit('missing or unexpected kernel panic')
+    elif b'Kernel panic' in latest:
         raise SystemExit('kernel fault in the captured boot')
     if any(line.startswith(b'REJECT ') for line in markers):
         raise SystemExit('probe refused storage or encountered an error')
@@ -53,11 +61,18 @@ def main():
         if not any(re.fullmatch(b'MOUNT ' + name + rb' ro=1 bytes=[1-9][0-9]*', m) for m in markers):
             raise SystemExit('missing read-only mount evidence for ' + name.decode())
         expected.append(b'UMOUNT ' + name + b' ret=0')
-    expected += [b'INIT elf64=1', b'DONE mounted=5 init=1', b'HOLD pid=1', b'ALIVE seconds=2']
+    expected += [b'INIT elf64=1', b'DONE mounted=5 init=1', b'HOLD pid=1']
+    if args.capture_exit:
+        expected.append(b'EXIT pid1 reason=diagnostic-complete after_s=2')
+    else:
+        expected.append(b'ALIVE seconds=2')
     for token in expected:
         if markers.count(token) != 1:
             raise SystemExit('missing or ambiguous evidence: ' + token.decode())
-    print('PASS: five read-only mounts and unmounts, Android init header, resident PID 1')
+    if args.capture_exit:
+        print('PASS: five read-only mounts and unmounts, Android init header, intentional PID 1 exit for evidence')
+    else:
+        print('PASS: five read-only mounts and unmounts, Android init header, resident PID 1')
 
 
 if __name__ == '__main__':

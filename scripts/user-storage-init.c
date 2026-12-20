@@ -252,9 +252,16 @@ __attribute__((noreturn, used)) void _start(void)
     }
     put("<5>T57: DONE mounted="); number(mounted); put(" init="); number(init_ok); send();
     log_value("HOLD pid=", pid);
+#ifdef T58_CAPTURE_EXIT
+    delay(2, 0);
+    log_value("EXIT pid1 reason=diagnostic-complete after_s=", 2);
+    call(exit_group, 0, 0, 0, 0, 0, 0);
+    __builtin_unreachable();
+#else
     delay(2, 0);
     log_value("ALIVE seconds=", 2);
     delay(33, 0);
     log_value("ALIVE seconds=", 35);
     for (;;) delay(60, 0);
+#endif
 }
