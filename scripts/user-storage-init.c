@@ -594,7 +594,9 @@ static void t61_mount_one(int super, size_t index)
         close(loop);
         return;
     }
-#ifdef T61_INIT_ALLOW_SUID
+#ifdef T61_READONLY_SUID_ROOTS
+    long flags = MS_RDONLY | MS_NODEV | MS_NOATIME;
+#elif defined(T61_INIT_ALLOW_SUID)
     long flags = MS_RDONLY | MS_NODEV | MS_NOATIME;
     if (index != 0) flags |= MS_NOSUID;
 #elif defined(T62_REAL_INIT_HANDOFF)
@@ -1153,7 +1155,7 @@ static int t61_mount_exploded_apex(int root)
             } else {
                 long ret = t61_configure_loop(payload, loop, 0, bytes);
                 if (!ret) ret = t61_verify_loop(loop, 0, bytes);
-#ifdef T62_REAL_INIT_HANDOFF
+#if defined(T62_REAL_INIT_HANDOFF) || defined(T61_READONLY_SUID_ROOTS)
                 long flags = MS_RDONLY | MS_NODEV | MS_NOATIME;
 #else
                 long flags = MS_RDONLY | MS_NODEV | MS_NOSUID | MS_NOATIME;
@@ -1816,6 +1818,11 @@ static void t61_log_init_status(const char *tag, long pid, int status, long wait
 
 static void t61_probe_init_child(void)
 {
+#ifdef T61_READONLY_SUID_ROOTS
+    put("<5>T61P: ROOTS ro=1 nodev=1 nosuid=0 noexec=0 mounts=");
+    number(t61_mounts);
+    send();
+#endif
 #ifdef T61_DIAG_STATUS
     t61_diag_preview_rc();
 #endif
