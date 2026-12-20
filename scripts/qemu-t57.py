@@ -50,6 +50,10 @@ def prepare_boot(tmp, machine, boot, dtb_path=DTB):
     if len(ramdisk) != rsize or ramdisk[:2] != b'\x1f\x8b':
         raise ValueError('missing or truncated gzip ramdisk')
     image = gzip.decompress(boot[page:page + size])
+    return prepare_image(tmp, machine, image, ramdisk, raddr, cmdline, dtb_path)
+
+
+def prepare_image(tmp, machine, image, ramdisk, raddr, cmdline, dtb_path):
     if image[56:60] != b'ARM\x64' or len(image) >= 0x3f80000:
         raise ValueError('unexpected AArch64 Image')
     dtb = dtb_path.read_bytes()
