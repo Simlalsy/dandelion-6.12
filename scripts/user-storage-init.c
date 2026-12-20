@@ -1645,7 +1645,9 @@ static __attribute__((noreturn)) void t61_init_child(void)
     long n_null = -1, n_zero = -1, n_random = -1, n_urandom = -1, n_kmsg = -1;
     if (!m_dev) {
         n_null = call(mknodat, AT_FDCWD, "/dev/null", S_IFCHR | 0666, 0x103L, 0, 0);
+#ifndef T61_UEVENT_ZERO_OWN
         n_zero = call(mknodat, AT_FDCWD, "/dev/zero", S_IFCHR | 0666, 0x105L, 0, 0);
+#endif
         n_random = call(mknodat, AT_FDCWD, "/dev/random", S_IFCHR | 0666, 0x108L, 0, 0);
         n_urandom = call(mknodat, AT_FDCWD, "/dev/urandom", S_IFCHR | 0666, 0x109L, 0, 0);
         n_kmsg = call(mknodat, AT_FDCWD, "/dev/kmsg", S_IFCHR | 0666, 0x10bL, 0, 0);
@@ -1697,6 +1699,10 @@ static __attribute__((noreturn)) void t61_init_child(void)
     put(" kmsg=");
     number(n_kmsg);
     send();
+#ifdef T61_UEVENT_ZERO_OWN
+    put("<5>T61Q: ZERO owner=ueventd mknod=skipped");
+    send();
+#endif
     long u_proc = call(umount2, "/proc", T61_MNT_DETACH, 0, 0, 0, 0);
     long m_proc = call(mount, "proc", "/proc", "proc",
                        MS_NOSUID | MS_NODEV | MS_NOEXEC, 0, 0);
