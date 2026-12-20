@@ -1893,6 +1893,32 @@ static __attribute__((noreturn)) void t61_init_child(void)
         number(t61s_links_ok);
         put(" expected=7");
         send();
+#ifdef T61_BYNAME_USERDATA
+        static const struct {
+            const char *target;
+            const char *link;
+        } t61v_links[] = {
+            {"/dev/block/mmcblk0p41", "/dev/block/platform/bootdevice/by-name/userdata"},
+        };
+        long t61v_links_ok = 0;
+        for (size_t i = 0; i < sizeof(t61v_links) / sizeof(t61v_links[0]); i++) {
+            long r = call(symlinkat, t61v_links[i].target, AT_FDCWD, t61v_links[i].link, 0, 0, 0);
+            if (!r) t61v_links_ok++;
+            put("<5>T61V: BYNAME SYMLINK path=");
+            put(t61v_links[i].link);
+            put(" target=");
+            put(t61v_links[i].target);
+            put(" ret=");
+            number(r);
+            send();
+        }
+        put("<5>T61V: BYNAME links_ok=");
+        number(t61s_links_ok + t61v_links_ok);
+        put(" added=");
+        number(t61v_links_ok);
+        put(" expected=8");
+        send();
+#endif
 #endif
     }
     put("<5>T61E: DEV umount=");
