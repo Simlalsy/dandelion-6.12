@@ -476,6 +476,23 @@ static char *const t61_envp[] = {
     (char *)"LD_LIBRARY_PATH=/apex/com.android.runtime/lib64/bionic:/system/lib64",
     0,
 };
+#ifdef T61_INIT_CHILD_PROBE
+#define T61_CLONE_NEWNS 0x00020000L
+#define T61_CLONE_NEWPID 0x20000000L
+#define T61_SIGKILL 9L
+#define T61_WNOHANG 1
+#define T61_MNT_DETACH 2
+#define T61_INIT_WAIT_ROUNDS 100
+static int t61_init_newpid_flag;
+static char *const t61_init_argv[] = {(char *)"init", (char *)"second_stage", 0};
+static char *const t61_init_envp[] = {
+    (char *)"ANDROID_ROOT=/system",
+    (char *)"ANDROID_DATA=/data",
+    (char *)"PATH=/system/bin:/system/bin/bootstrap",
+    (char *)"LD_LIBRARY_PATH=/apex/com.android.runtime/lib64/bionic:/system/lib64",
+    0,
+};
+#endif
 
 static void t61_log_mount(int ok, const struct extent *part, const char *loop_path,
                           int mounts, const char *stage, long err, __u64 bytes)
@@ -1395,6 +1412,217 @@ static void t61_probe_toybox(void)
     send();
 }
 
+#ifdef T61_INIT_CHILD_PROBE
+static long t61_raw_clone_ns(void (*entry)(void), void *stack_top, long flags)
+{
+    register long x0 asm("x0") = flags;
+    register long x1 asm("x1") = (long)stack_top;
+    register long x2 asm("x2") = 0;
+    register long x3 asm("x3") = 0;
+    register long x4 asm("x4") = 0;
+    register long x8 asm("x8") = __NR_clone;
+    register long x9 asm("x9") = (long)entry;
+    asm volatile(
+        "svc #0\n\t"
+        "cbnz x0, 1f\n\t"
+        "mov x29, xzr\n\t"
+        "mov x30, xzr\n\t"
+        "blr x9\n\t"
+        "brk #0\n"
+        "1:\n\t"
+        : "+r"(x0)
+        : "r"(x1), "r"(x2), "r"(x3), "r"(x4), "r"(x8), "r"(x9)
+        : "memory", "cc");
+    return x0;
+}
+
+static __attribute__((noreturn)) void t61_init_child(void)
+{
+    long dup_out = call(dup3, kmsg, 1, 0, 0, 0, 0);
+    long dup_err = call(dup3, kmsg, 2, 0, 0, 0, 0);
+    long pid = call(getpid, 0, 0, 0, 0, 0, 0);
+    put("<5>T61E: START pid=");
+    number(pid);
+    put(" newpid=");
+    number(t61_init_newpid_flag);
+    put(" dup1=");
+    number(dup_out);
+    put(" dup2=");
+    number(dup_err);
+    send();
+    long ret = call(chroot, "/newroot", 0, 0, 0, 0, 0);
+    put("<5>T61E: CHROOT pid=");
+    number(pid);
+    put(" ret=");
+    number(ret);
+    send();
+    if (ret) {
+        call(exit_group, 126, 0, 0, 0, 0, 0);
+        __builtin_unreachable();
+    }
+    ret = call(chdir, "/", 0, 0, 0, 0, 0);
+    if (ret) {
+        put("<5>T61E: CHDIR ret=");
+        number(ret);
+        send();
+        call(exit_group, 126, 0, 0, 0, 0, 0);
+        __builtin_unreachable();
+    }
+    ret = call(mount, 0, "/", 0, MS_REC | MS_PRIVATE, 0, 0);
+    put("<5>T61E: PRIVATE ret=");
+    number(ret);
+    send();
+    long u_dev = call(umount2, "/dev", T61_MNT_DETACH, 0, 0, 0, 0);
+    long m_dev = call(mount, "tmpfs", "/dev", "tmpfs", MS_NOSUID | MS_NOEXEC,
+                      "mode=0755,size=1048576", 0);
+    long n_null = -1, n_zero = -1, n_random = -1, n_urandom = -1, n_kmsg = -1;
+    if (!m_dev) {
+        n_null = call(mknodat, AT_FDCWD, "/dev/null", S_IFCHR | 0666, 0x103L, 0, 0);
+        n_zero = call(mknodat, AT_FDCWD, "/dev/zero", S_IFCHR | 0666, 0x105L, 0, 0);
+        n_random = call(mknodat, AT_FDCWD, "/dev/random", S_IFCHR | 0666, 0x108L, 0, 0);
+        n_urandom = call(mknodat, AT_FDCWD, "/dev/urandom", S_IFCHR | 0666, 0x109L, 0, 0);
+        n_kmsg = call(mknodat, AT_FDCWD, "/dev/kmsg", S_IFCHR | 0666, 0x10bL, 0, 0);
+    }
+    put("<5>T61E: DEV umount=");
+    number(u_dev);
+    put(" mount=");
+    number(m_dev);
+    put(" null=");
+    number(n_null);
+    put(" zero=");
+    number(n_zero);
+    put(" random=");
+    number(n_random);
+    put(" urandom=");
+    number(n_urandom);
+    put(" kmsg=");
+    number(n_kmsg);
+    send();
+    long u_proc = call(umount2, "/proc", T61_MNT_DETACH, 0, 0, 0, 0);
+    long m_proc = call(mount, "proc", "/proc", "proc",
+                       MS_NOSUID | MS_NODEV | MS_NOEXEC, 0, 0);
+    put("<5>T61E: PROC umount=");
+    number(u_proc);
+    put(" mount=");
+    number(m_proc);
+    send();
+    put("<5>T61E: EXEC name=init pid=");
+    number(pid);
+    send();
+    ret = call(execve, "/system/bin/init", t61_init_argv, t61_init_envp, 0, 0, 0);
+    put("<5>T61E: EXEC ret=");
+    number(ret);
+    send();
+    call(exit_group, 127, 0, 0, 0, 0, 0);
+    __builtin_unreachable();
+}
+
+static void t61_log_init_status(const char *tag, long pid, int status, long waited_ms)
+{
+    long exited = (status & 0x7f) == 0;
+    long code = exited ? ((status >> 8) & 0xff) : 0;
+    long signal = exited ? 0 : (status & 0x7f);
+    put("<5>T61E: ");
+    put(tag);
+    put(" pid=");
+    number(pid);
+    put(" exited=");
+    number(exited);
+    put(" code=");
+    number(code);
+    put(" signal=");
+    number(signal);
+    put(" waited_ms=");
+    number(waited_ms);
+    send();
+}
+
+static void t61_probe_init_child(void)
+{
+    unsigned long top = (unsigned long)(t61_child_stack + sizeof(t61_child_stack));
+    top &= ~15UL;
+    t61_init_newpid_flag = 1;
+    long pid = t61_raw_clone_ns(t61_init_child, (void *)top,
+                                T61_SIGCHLD | T61_CLONE_NEWNS | T61_CLONE_NEWPID);
+    if (pid == 0) {
+        t61_init_child();
+        __builtin_unreachable();
+    }
+    if (pid < 0) {
+        put("<5>T61E: CLONE mode=newns_newpid err=");
+        number(pid);
+        send();
+        t61_init_newpid_flag = 0;
+        pid = t61_raw_clone_ns(t61_init_child, (void *)top, T61_SIGCHLD | T61_CLONE_NEWNS);
+        if (pid == 0) {
+            t61_init_child();
+            __builtin_unreachable();
+        }
+        if (pid < 0) {
+            put("<5>T61E: CLONE mode=newns_only err=");
+            number(pid);
+            send();
+            put("<5>T61E: CLONE failed=1 action=skip");
+            send();
+            return;
+        }
+        put("<5>T61E: CLONE mode=newns_only fallback=1 pid=");
+        number(pid);
+        send();
+    } else {
+        put("<5>T61E: CLONE mode=newns_newpid pid=");
+        number(pid);
+        send();
+    }
+    int status = 0;
+    long waited_ms = 0;
+    for (;;) {
+        long ret = call(wait4, pid, &status, T61_WNOHANG, 0, 0, 0);
+        if (ret == pid) {
+            t61_log_init_status("WAIT", pid, status, waited_ms);
+            return;
+        }
+        if (ret < 0) {
+            if (ret == -EINTR) continue;
+            put("<5>T61E: WAIT_ERROR pid=");
+            number(pid);
+            put(" err=");
+            number(ret);
+            send();
+            return;
+        }
+        if (waited_ms >= (long)T61_INIT_WAIT_ROUNDS * 100) break;
+        delay(0, 100000000);
+        waited_ms += 100;
+    }
+    put("<5>T61E: TIMEOUT pid=");
+    number(pid);
+    put(" waited_ms=");
+    number(waited_ms);
+    put(" action=kill");
+    send();
+    long kill_ret = call(kill, pid, T61_SIGKILL, 0, 0, 0, 0);
+    put("<5>T61E: KILL pid=");
+    number(pid);
+    put(" ret=");
+    number(kill_ret);
+    send();
+    long reap;
+    do {
+        reap = call(wait4, pid, &status, 0, 0, 0, 0);
+    } while (reap == -EINTR);
+    if (reap < 0) {
+        put("<5>T61E: REAP_ERROR pid=");
+        number(pid);
+        put(" err=");
+        number(reap);
+        send();
+        return;
+    }
+    t61_log_init_status("REAP", pid, status, waited_ms);
+}
+#endif
+
 static void t61_log_umount(const char *name, long ret)
 {
     put("<5>T57: STAGE t61_umount name=");
@@ -1500,6 +1728,15 @@ static void t61_canonical_root(void)
         number(t61_mounts);
         send();
     }
+#ifdef T61_INIT_CHILD_PROBE
+    if (t61_root_mounted[0]) {
+        t61_probe_init_child();
+    } else {
+        put("<5>T61E: SKIP reason=system_absent mounts=");
+        number(t61_mounts);
+        send();
+    }
+#endif
     t61_cleanup();
     close(super);
 }
