@@ -22,6 +22,20 @@ DISK = ['-drive', 'file=vd.raw,format=raw,if=none,id=vd,readonly=on',
 FALLBACK = 'T47FDT: embedded board FDT failed validation; keeping bootloader FDT'
 FATAL = ('Kernel panic', 'Internal error:', 'BUG:', 'WARNING:', 'Oops:')
 PANIC = 'Kernel panic - not syncing: Attempted to kill init! exitcode=0x00000000'
+AUDIT_SYSTEM_PROP = b'ro.product.system.name=dandelion\nro.build.version.sdk=30\nro.build.version.release=11\n'
+AUDIT_INTERP = b'/system/bin/bootstrap/linker\0'
+AUDIT_SYSTEM_MARKERS = [
+    f'T57: AUDIT sysinit bytes=8192 type=3 machine=183 phnum=4 load=1 interp_kind=1 interp_bytes={len(AUDIT_INTERP)} dyn=1 tls=1 phdr_ok=1',
+    'T57: AUDIT sysinit_dyn entries=4 needed=3 runpath=1 complete=1',
+    f'T57: AUDIT sysinit_props bytes={len(AUDIT_SYSTEM_PROP)} sdk=30 release=11',
+    'T57: AUDIT sysinit_policy cil=1 file_ctx=1 property_ctx=1 service_ctx=1',
+    'T57: AUDIT sysinit_entry bootstrap_linker=1 linker64=1 libc=1 libbase=1',
+    'T57: AUDIT sysinit_libs libselinux=1 libfs_mgr=1 libcxx=1',
+]
+AUDIT_VENDOR_MARKERS = [
+    'T57: AUDIT vendor_policy cil=1 file_ctx=1 property_ctx=1',
+    'T57: AUDIT vendor_entry init_hw=1 build_prop=1',
+]
 
 
 def prepare_boot(tmp, machine, boot):
@@ -52,7 +66,7 @@ def prepare_boot(tmp, machine, boot):
         '-device', f'loader,file=ramdisk.gz,addr={raddr:#x},force-raw=on']
 
 
-def make_disk(tmp, head, layout):
+def make_disk(tmp, head, layout, live_audit=False):
     disk = tmp / 'vd.raw'
     with disk.open('xb') as f:
         f.truncate(SUPER_BYTES + 2 * MIB)
@@ -74,7 +88,38 @@ def make_disk(tmp, head, layout):
                 elf = struct.pack('<16sHHI28xH10x', b'\x7fELF\x02\x01\x01', 3, 183, 1, 64)
                 (props / 'bin/init').write_bytes(elf)
                 (props / 'bin/init').chmod(0o755)
-            (props / 'build.prop').write_text(f'ro.product.{name}.name=dandelion\n')
+                if live_audit:
+                    fixture = bytearray(8192)
+                    fixture[:16] = b'\x7fELF\x02\x01\x01' + bytes(9)
+                    struct.pack_into('<HHIQQQIHHHHHH', fixture, 16, 3, 183, 1, 0x1000, 64, 0, 0, 64, 56, 4, 0, 0, 0)
+                    phdr = '<IIQQQQQQ'
+                    struct.pack_into(phdr, fixture, 64, 1, 4, 0, 0, 0, 0x500, 0x500, 0x1000)
+                    struct.pack_into(phdr, fixture, 120, 3, 4, 0x300, 0x300, 0x300, len(AUDIT_INTERP), len(AUDIT_INTERP), 1)
+                    struct.pack_into(phdr, fixture, 176, 2, 6, 0x400, 0x400, 0x400, 80, 80, 8)
+                    struct.pack_into(phdr, fixture, 232, 7, 4, 0x600, 0x600, 0x600, 16, 16, 8)
+                    fixture[0x300:0x300 + len(AUDIT_INTERP)] = AUDIT_INTERP
+                    for i, (tag, value) in enumerate([(1, 1), (1, 2), (1, 3), (29, 4), (0, 0)]):
+                        struct.pack_into('<qQ', fixture, 0x400 + i * 16, tag, value)
+                    (props / 'bin/init').write_bytes(fixture)
+                    (props / 'etc/selinux').mkdir(parents=True)
+                    for leaf in ('plat_sepolicy.cil', 'plat_file_contexts', 'plat_property_contexts', 'plat_service_contexts'):
+                        (props / 'etc/selinux' / leaf).write_text('synthetic policy fixture\n')
+                    (props / 'bin/bootstrap').mkdir()
+                    (props / 'bin/bootstrap/linker').write_bytes(b'fixture\n')
+                    (props / 'bin/linker64').write_bytes(b'fixture\n')
+                    (props / 'lib64').mkdir()
+                    for leaf in ('libc.so', 'libbase.so', 'libselinux.so', 'libfs_mgr.so', 'libc++.so'):
+                        (props / 'lib64' / leaf).write_bytes(b'fixture\n')
+            if live_audit and name == 'vendor':
+                (root / 'etc/selinux').mkdir(parents=True)
+                for leaf in ('vendor_sepolicy.cil', 'vendor_file_contexts', 'vendor_property_contexts'):
+                    (root / 'etc/selinux' / leaf).write_text('synthetic vendor policy fixture\n')
+                (root / 'etc/init/hw').mkdir(parents=True)
+                (root / 'etc/init/hw/init.mt6765.rc').write_text('synthetic vendor init fixture\n')
+            if live_audit and name == 'system':
+                (props / 'build.prop').write_bytes(AUDIT_SYSTEM_PROP)
+            else:
+                (props / 'build.prop').write_text(f'ro.product.{name}.name=dandelion\n')
             fs = tmp / f'{name}.ext4'
             blocks = min(16 * MIB, length) // 4096
             options = ['-N', '32', '-O', '^has_journal'] if name == 'odm' else []
@@ -88,7 +133,7 @@ def make_disk(tmp, head, layout):
     return disk
 
 
-def check_log(log, reject, capture_exit=False, foundations=False):
+def check_log(log, reject, capture_exit=False, foundations=False, live_audit=False):
     for fault in FATAL:
         if capture_exit and fault == 'Kernel panic':
             panics = [line for line in log.splitlines() if 'Kernel panic' in line]
@@ -108,7 +153,12 @@ def check_log(log, reject, capture_exit=False, foundations=False):
             expected.append(f'T57: MOUNT {name} ro=1')
             if name == 'system':
                 expected += ['T57: INIT elf64=1', 'T57: INIT rc=1']
-            expected += [f'T57: FILE {name} build.prop=1', f'T57: UMOUNT {name} ret=0']
+            expected.append(f'T57: FILE {name} build.prop=1')
+            if live_audit and name == 'system':
+                expected += AUDIT_SYSTEM_MARKERS
+            if live_audit and name == 'vendor':
+                expected += AUDIT_VENDOR_MARKERS
+            expected.append(f'T57: UMOUNT {name} ret=0')
         expected.append('T57: DONE mounted=5 init=1')
     if foundations:
         expected += ['T57: FOUNDATION binderfs=1 control=1 binder=1 hwbinder=1 vndbinder=1',
@@ -128,7 +178,7 @@ def check_log(log, reject, capture_exit=False, foundations=False):
         pos = index + len(marker)
 
 
-def run_case(tmp, cmd, reject=None, capture_exit=False, foundations=False):
+def run_case(tmp, cmd, reject=None, capture_exit=False, foundations=False, live_audit=False):
     serial = tmp / 'serial.log'
     serial.write_bytes(b'')
     label = reject or 'clean'
@@ -152,7 +202,7 @@ def run_case(tmp, cmd, reject=None, capture_exit=False, foundations=False):
                 vm.terminate()
     log = serial.read_text(errors='replace')
     try:
-        check_log(log, reject, capture_exit, foundations)
+        check_log(log, reject, capture_exit, foundations, live_audit)
     except ValueError as exc:
         lines = log.splitlines()
         relevant = [s for s in lines if 'T57:' in s or any(f in s for f in FATAL)]
@@ -160,6 +210,7 @@ def run_case(tmp, cmd, reject=None, capture_exit=False, foundations=False):
         raise ValueError(f'{label}: {exc}\n{tail}') from exc
     if capture_exit:
         suffix = ' FOUNDATIONS' if foundations else ''
+        suffix += ' LIVE_AUDIT' if live_audit else ''
         print(f'PASS capture-exit {label}: mounted={0 if reject else 5} init={int(not reject)} HOLD EXIT PANIC{suffix}', flush=True)
     else:
         print(f'PASS {label}: mounted={0 if reject else 5} init={int(not reject)} HOLD ALIVE', flush=True)
@@ -172,9 +223,13 @@ def main():
     parser.add_argument('--capture-exit', action='store_true', help='require DONE/HOLD then the expected PID 1 exit panic')
     parser.add_argument('--android-foundations', action='store_true',
                         help='require T59 binderfs, permissive SELinux and Device Mapper control checks')
+    parser.add_argument('--live-android-audit', action='store_true',
+                        help='require T60 read-only ELF, policy and library checks on synthetic system/vendor')
     args = parser.parse_args()
     if args.android_foundations and not args.capture_exit:
         parser.error('--android-foundations requires --capture-exit')
+    if args.live_android_audit and not args.android_foundations:
+        parser.error('--live-android-audit requires --capture-exit --android-foundations')
     boot, head = args.boot.read_bytes(), args.head.read_bytes()
     layout = parse_layout(head)
     machine = ['qemu-system-aarch64', '-accel', 'tcg', '-cpu', 'cortex-a53', '-smp', '1',
@@ -182,8 +237,9 @@ def main():
     with tempfile.TemporaryDirectory() as directory:
         tmp = Path(directory)
         cmd = prepare_boot(tmp, machine, boot)
-        disk = make_disk(tmp, head, layout)
-        options = dict(capture_exit=args.capture_exit, foundations=args.android_foundations)
+        disk = make_disk(tmp, head, layout, args.live_android_audit)
+        options = dict(capture_exit=args.capture_exit, foundations=args.android_foundations,
+                       live_audit=args.live_android_audit)
         run_case(tmp, cmd + DISK, **options)
         with disk.open('r+b', buffering=0) as f:
             f.seek(MIB + BACKUP)

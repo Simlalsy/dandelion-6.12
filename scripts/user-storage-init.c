@@ -157,6 +157,181 @@ static int read_marker(int root, const char *path, void *buffer, size_t count)
     return ok;
 }
 
+#ifdef T60_LIVE_ANDROID_AUDIT
+static __u64 le64(const unsigned char *p)
+{
+    return (__u64)le32(p) | ((__u64)le32(p + 4) << 32);
+}
+
+static int open_regular(int root, const char *path, __u64 *size)
+{
+    const struct open_how how = {
+        .flags = O_RDONLY | O_CLOEXEC | O_NONBLOCK,
+        .resolve = RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS | RESOLVE_NO_XDEV,
+    };
+    int fd = call(openat2, root, path, &how, sizeof(how), 0, 0);
+    if (fd < 0) return fd;
+    struct statx st;
+    if (call(statx, fd, "", AT_EMPTY_PATH, STATX_TYPE | STATX_SIZE, &st, 0) ||
+        (st.stx_mode & S_IFMT) != S_IFREG) {
+        close(fd);
+        return -1;
+    }
+    if (size) *size = st.stx_size;
+    return fd;
+}
+
+static int readable_regular(int root, const char *path)
+{
+    int fd = open_regular(root, path, 0);
+    if (fd < 0) return 0;
+    close(fd);
+    return 1;
+}
+
+static int contains(const unsigned char *data, long size, const char *needle)
+{
+    long length = 0;
+    while (needle[length]) length++;
+    for (long i = 0; i + length <= size; i++) {
+        if (equal(data + i, (const unsigned char *)needle, length)) return 1;
+    }
+    return 0;
+}
+
+static long property_uint(const unsigned char *data, long size, const char *key)
+{
+    long length = 0;
+    while (key[length]) length++;
+    for (long i = 0; i + length < size; i++) {
+        if (i && data[i - 1] != '\n') continue;
+        if (!equal(data + i, (const unsigned char *)key, length) || data[i + length] != '=') continue;
+        long value = 0, digits = 0;
+        for (long j = i + length + 1; j < size && data[j] != '\n' && data[j] != '\r'; j++) {
+            if (data[j] < '0' || data[j] > '9') return -1;
+            value = value * 10 + data[j] - '0';
+            digits++;
+        }
+        return digits ? value : -1;
+    }
+    return -1;
+}
+
+static void audit_system(int root)
+{
+    __u64 bytes = 0;
+    int fd = open_regular(root, "system/bin/init", &bytes);
+    if (fd < 0) {
+        put("<5>T57: AUDIT sysinit_read=0"); send();
+        return;
+    }
+    static unsigned char elf[4096], dynamic[2048];
+    long got = call(pread64, fd, elf, sizeof(elf), 0, 0, 0);
+    if (got < 64 || !equal(elf, (const unsigned char *)"\177ELF\2\1\1", 7)) {
+        close(fd);
+        log_value("AUDIT sysinit_read=0 bytes=", (long)bytes);
+        return;
+    }
+    unsigned long type = le32(elf + 16) & 0xffff;
+    unsigned long machine = le32(elf + 18) & 0xffff;
+    unsigned long phentsize = le32(elf + 54) & 0xffff;
+    unsigned long phnum = le32(elf + 56) & 0xffff;
+    __u64 phoff = le64(elf + 32), dyn_offset = 0, dyn_size = 0;
+    long load = 0, interp_bytes = 0, dynamic_count = 0, tls = 0, phdr_ok = 1;
+    int interp_kind = 0;
+    for (unsigned long i = 0; i < phnum; i++) {
+        __u64 offset = phoff + (__u64)i * phentsize;
+        if (phentsize != 56 || offset > (__u64)got || offset + 56 > (__u64)got) {
+            phdr_ok = 0;
+            break;
+        }
+        const unsigned char *ph = elf + offset;
+        unsigned long kind = le32(ph);
+        if (kind == 1) load++;
+        else if (kind == 2) { dynamic_count = 1; dyn_offset = le64(ph + 8); dyn_size = le64(ph + 32); }
+        else if (kind == 7) tls++;
+        else if (kind == 3) {
+            __u64 offset_interp = le64(ph + 8);
+            interp_bytes = (long)le64(ph + 32);
+            if (interp_bytes > 0 && interp_bytes <= 128 &&
+                offset_interp + (__u64)interp_bytes <= (__u64)got) {
+                const unsigned char *path = elf + offset_interp;
+                if (contains(path, interp_bytes, "bootstrap/link")) interp_kind = 1;
+                else if (contains(path, interp_bytes, "/apex/")) interp_kind = 2;
+                else if (contains(path, interp_bytes, "/system/bin/link")) interp_kind = 3;
+                else interp_kind = 4;
+            }
+        }
+    }
+    put("<5>T57: AUDIT sysinit bytes="); number((long)bytes);
+    put(" type="); number((long)type);
+    put(" machine="); number((long)machine);
+    put(" phnum="); number((long)phnum);
+    put(" load="); number(load);
+    put(" interp_kind="); number(interp_kind);
+    put(" interp_bytes="); number(interp_bytes);
+    put(" dyn="); number(dynamic_count);
+    put(" tls="); number(tls);
+    put(" phdr_ok="); number(phdr_ok); send();
+
+    if (dynamic_count && dyn_size >= 16) {
+        long want = dyn_size < sizeof(dynamic) ? (long)dyn_size : (long)sizeof(dynamic);
+        long table = call(pread64, fd, dynamic, want, dyn_offset, 0, 0);
+        long entries = 0, needed = 0, runpath = 0, complete = 0;
+        for (long offset = 0; offset >= 0 && offset + 16 <= table; offset += 16) {
+            __u64 tag = le64(dynamic + offset);
+            if (!tag) { complete = 1; break; }
+            entries++;
+            if (tag == 1) needed++;
+            else if (tag == 15 || tag == 29) runpath = 1;
+        }
+        put("<5>T57: AUDIT sysinit_dyn entries="); number(entries);
+        put(" needed="); number(needed);
+        put(" runpath="); number(runpath);
+        put(" complete="); number(complete); send();
+    }
+    close(fd);
+
+    __u64 prop_bytes = 0;
+    fd = open_regular(root, "system/build.prop", &prop_bytes);
+    long sdk = -1, release = -1;
+    if (fd >= 0) {
+        got = call(pread64, fd, dynamic, sizeof(dynamic), 0, 0, 0);
+        if (got > 0) {
+            sdk = property_uint(dynamic, got, "ro.build.version.sdk");
+            release = property_uint(dynamic, got, "ro.build.version.release");
+        }
+        close(fd);
+    }
+    put("<5>T57: AUDIT sysinit_props bytes="); number((long)prop_bytes);
+    put(" sdk="); number(sdk);
+    put(" release="); number(release); send();
+
+    put("<5>T57: AUDIT sysinit_policy cil="); number(readable_regular(root, "system/etc/selinux/plat_sepolicy.cil"));
+    put(" file_ctx="); number(readable_regular(root, "system/etc/selinux/plat_file_contexts"));
+    put(" property_ctx="); number(readable_regular(root, "system/etc/selinux/plat_property_contexts"));
+    put(" service_ctx="); number(readable_regular(root, "system/etc/selinux/plat_service_contexts")); send();
+
+    put("<5>T57: AUDIT sysinit_entry bootstrap_linker="); number(readable_regular(root, "system/bin/bootstrap/linker"));
+    put(" linker64="); number(readable_regular(root, "system/bin/linker64"));
+    put(" libc="); number(readable_regular(root, "system/lib64/libc.so"));
+    put(" libbase="); number(readable_regular(root, "system/lib64/libbase.so")); send();
+
+    put("<5>T57: AUDIT sysinit_libs libselinux="); number(readable_regular(root, "system/lib64/libselinux.so"));
+    put(" libfs_mgr="); number(readable_regular(root, "system/lib64/libfs_mgr.so"));
+    put(" libcxx="); number(readable_regular(root, "system/lib64/libc++.so")); send();
+}
+
+static void audit_vendor(int root)
+{
+    put("<5>T57: AUDIT vendor_policy cil="); number(readable_regular(root, "etc/selinux/vendor_sepolicy.cil"));
+    put(" file_ctx="); number(readable_regular(root, "etc/selinux/vendor_file_contexts"));
+    put(" property_ctx="); number(readable_regular(root, "etc/selinux/vendor_property_contexts")); send();
+    put("<5>T57: AUDIT vendor_entry init_hw="); number(readable_regular(root, "etc/init/hw/init.mt6765.rc"));
+    put(" build_prop="); number(readable_regular(root, "build.prop")); send();
+}
+#endif
+
 static void inspect_root(const struct extent *part)
 {
     int root = open_ro(ROOT);
@@ -173,6 +348,10 @@ static void inspect_root(const struct extent *part)
     }
     put("<5>T57: FILE "); put(part->name); put(" build.prop=");
     number(read_marker(root, system ? "system/build.prop" : "build.prop", &byte, 1)); send();
+#ifdef T60_LIVE_ANDROID_AUDIT
+    if (system) audit_system(root);
+    else if (part == &partitions[1]) audit_vendor(root);
+#endif
     close(root);
 }
 

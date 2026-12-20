@@ -35,9 +35,13 @@ def main():
     ap.add_argument('--capture-exit', action='store_true', help='require T57 DONE/HOLD then an intentional PID 1 exit panic')
     ap.add_argument('--android-foundations', action='store_true',
                     help='require T59 binderfs, permissive SELinux and Device Mapper control evidence')
+    ap.add_argument('--live-android-audit', action='store_true',
+                    help='require T60 read-only ELF, policy and library evidence from the mounted system/vendor')
     args = ap.parse_args()
     if args.android_foundations and not args.capture_exit:
         ap.error('--android-foundations requires --capture-exit')
+    if args.live_android_audit and not args.android_foundations:
+        ap.error('--live-android-audit requires --capture-exit --android-foundations')
     log = console(args.expdb.read_bytes())
     if args.save_local:
         with args.save_local.open('xb') as f:
@@ -69,16 +73,38 @@ def main():
     if args.android_foundations:
         expected += [b'FOUNDATION binderfs=1 control=1 binder=1 hwbinder=1 vndbinder=1',
                      b'FOUNDATION selinuxfs=1 enforce=0', b'FOUNDATION dm_control=1']
+    if args.live_android_audit:
+        expected += [b'AUDIT sysinit bytes=', b'AUDIT sysinit_props bytes=', b'AUDIT sysinit_policy cil=',
+                     b'AUDIT sysinit_entry bootstrap_linker=', b'AUDIT sysinit_libs libselinux=',
+                     b'AUDIT vendor_policy cil=', b'AUDIT vendor_entry init_hw=']
     expected.append(b'HOLD pid=1')
     if args.capture_exit:
         expected.append(b'EXIT pid1 reason=diagnostic-complete after_s=2')
     else:
         expected.append(b'ALIVE seconds=2')
     for token in expected:
-        if markers.count(token) != 1:
+        if token.startswith(b'AUDIT '):
+            count = sum(m.startswith(token) for m in markers)
+        else:
+            count = markers.count(token)
+        if count != 1:
             raise SystemExit('missing or ambiguous evidence: ' + token.decode())
+    if args.live_android_audit:
+        elf = next(m for m in markers if m.startswith(b'AUDIT sysinit bytes='))
+        match = re.fullmatch(rb'AUDIT sysinit bytes=([0-9]+) type=([0-9]+) machine=183 phnum=([0-9]+) load=([0-9]+) '
+                             rb'interp_kind=([0-9]+) interp_bytes=([0-9]+) dyn=([0-9]) tls=([0-9]+) phdr_ok=1', elf)
+        if not match or not int(match[1]) or not int(match[3]) or not int(match[4]):
+            raise SystemExit('invalid or incomplete ELF64 audit: ' + elf.decode())
+        dynamic = [m for m in markers if m.startswith(b'AUDIT sysinit_dyn ')]
+        if match[7] == b'1':
+            if len(dynamic) != 1 or not re.fullmatch(rb'AUDIT sysinit_dyn entries=([0-9]+) needed=([0-9]+) '
+                                                    rb'runpath=([01]) complete=1', dynamic[0]):
+                raise SystemExit('missing or incomplete dynamic dependency audit')
+        elif dynamic:
+            raise SystemExit('unexpected dynamic dependency evidence')
     if args.capture_exit:
         suffix = ', T59 Binder/SELinux/Device Mapper foundations' if args.android_foundations else ''
+        suffix += ', T60 read-only live Android entry audit' if args.live_android_audit else ''
         print('PASS: five read-only mounts and unmounts, Android init header, intentional PID 1 exit for evidence' + suffix)
     else:
         print('PASS: five read-only mounts and unmounts, Android init header, resident PID 1')
