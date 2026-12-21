@@ -1,0 +1,50 @@
+--- a/drivers/tee/teei/300/tz_driver/teei_smc_call.c
++++ b/drivers/tee/teei/300/tz_driver/teei_smc_call.c
+@@ -32,7 +32,8 @@
+ 	wait_completion = kmalloc(sizeof(struct completion), GFP_KERNEL);
+ 	if (wait_completion == NULL) {
+ 		IMSG_ERROR("TEEI: Failed to alloc completion[%s]\n", __func__);
+-		return -ENOMEM;
++		retVal = -ENOMEM;
++		goto out;
+ 	}
+ 
+ 	init_completion(wait_completion);
+@@ -40,10 +41,7 @@
+ 	retVal = add_work_entry(SMC_CALL_TYPE, N_INVOKE_T_NQ, 0, 0, 0);
+ 	if (retVal != 0) {
+ 		IMSG_ERROR("TEEI: Failed to add_work_entry[%s]\n", __func__);
+-		kfree(wait_completion);
+-		cpus_read_unlock();
+-		KATRACE_END("teei_forward_call");
+-		return retVal;
++		goto out;
+ 	}
+ 
+ 	retVal = add_nq_entry(NEW_CAPI_CALL, cmd,
+@@ -51,22 +49,17 @@
+ 				cmd_addr, size, 0);
+ 	if (retVal != 0) {
+ 		IMSG_ERROR("TEEI: Failed to add one nq to n_t_buffer\n");
+-		kfree(wait_completion);
+-		cpus_read_unlock();
+-		KATRACE_END("teei_forward_call");
+-		return retVal;
++		goto out;
+ 	}
+ 
+ 	teei_notify_switch_fn();
+ 
+ 	wait_for_completion(wait_completion);
+ 
++out:
+ 	kfree(wait_completion);
+-
+ 	cpus_read_unlock();
+-
+ 	KATRACE_END("teei_forward_call");
+-
+-	return 0;
++	return retVal;
+ }
+ EXPORT_SYMBOL(teei_forward_call);

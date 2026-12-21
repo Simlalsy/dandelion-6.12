@@ -1,0 +1,66 @@
+--- a/drivers/tee/teei/300/common/include/tee_drv.h
++++ b/drivers/tee/teei/300/common/include/tee_drv.h
+@@ -257,6 +257,8 @@
+  *	error code.
+  */
+ int isee_shm_get_pa(struct tee_shm *shm, size_t offs, phys_addr_t *pa);
++int isee_shm_get_pa_range(struct tee_shm *shm, size_t offs, size_t size,
++			  phys_addr_t *pa);
+ 
+ /**
+  * isee_shm_get_id() - Get id of a shared memory object
+--- a/drivers/tee/teei/300/tee/tee_core.c
++++ b/drivers/tee/teei/300/tee/tee_core.c
+@@ -263,6 +263,10 @@
+ 			shm = isee_shm_get_from_id(ctx, ip.c);
+ 			if (IS_ERR(shm))
+ 				return PTR_ERR(shm);
++			if (isee_shm_get_pa_range(shm, ip.a, ip.b, NULL)) {
++				isee_shm_put(shm);
++				return -EINVAL;
++			}
+ 
+ 			params[n].u.memref.shm_offs = ip.a;
+ 			params[n].u.memref.size = ip.b;
+--- a/drivers/tee/teei/300/tee/tee_shm.c
++++ b/drivers/tee/teei/300/tee/tee_shm.c
+@@ -369,13 +369,24 @@
+ 	shm = idr_find(&teedev->idr, id);
+ 	if (!shm || shm->ctx != ctx)
+ 		shm = ERR_PTR(-EINVAL);
+-	else if (shm->flags & TEE_SHM_DMA_BUF)
++	else if (!(shm->flags & TEE_SHM_DMA_BUF))
++		shm = ERR_PTR(-EINVAL);
++	else
+ 		get_dma_buf(shm->dmabuf);
+ 	mutex_unlock(&teedev->mutex);
+ 	return shm;
+ }
+ EXPORT_SYMBOL_GPL(isee_shm_get_from_id);
+ 
++int isee_shm_get_pa_range(struct tee_shm *shm, size_t offs, size_t size,
++			  phys_addr_t *pa)
++{
++	if (offs > shm->size || size > shm->size - offs)
++		return -EINVAL;
++	return isee_shm_get_pa(shm, offs, pa);
++}
++EXPORT_SYMBOL_GPL(isee_shm_get_pa_range);
++
+ /**
+  * isee_shm_get_id() - Get id of a shared memory object
+  * @shm:	Shared memory handle
+--- a/drivers/tee/teei/300/tee/soter/call.c
++++ b/drivers/tee/teei/300/tee/soter/call.c
+@@ -191,8 +191,9 @@
+ 				mp->u.tmem.buf_ptr = 0;
+ 				break;
+ 			}
+-			rc = isee_shm_get_pa(p->u.memref.shm,
+-					    p->u.memref.shm_offs, &pa);
++			rc = isee_shm_get_pa_range(p->u.memref.shm,
++						   p->u.memref.shm_offs,
++						   p->u.memref.size, &pa);
+ 			if (rc)
+ 				return rc;
+ 			mp->u.tmem.buf_ptr = pa;

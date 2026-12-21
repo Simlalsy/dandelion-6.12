@@ -1,0 +1,26 @@
+tee: teei: honor the page offset when mapping a shared dma-buf
+
+The DMA-BUF core passes a validated page offset to the exporter. A
+partial mapping used to start at the first page for every valid offset.
+Check the remaining space without wrapping and apply the offset to the
+base PFN. The zero-offset mapping, allocation and firmware ABI are unchanged.
+
+--- a/drivers/tee/teei/300/tee/tee_shm.c
++++ b/drivers/tee/teei/300/tee/tee_shm.c
+@@ -87,13 +87,14 @@
+ 	struct tee_shm *shm = dmabuf->priv;
+ 	size_t size = vma->vm_end - vma->vm_start;
+ 
+-	if (size > shm->size) {
++	if (size > shm->size || vma->vm_pgoff > ((shm->size - size) >> PAGE_SHIFT)) {
+ 		IMSG_INFO("Invalid memory mapping size.\n");
+ 		return -EINVAL;
+ 	}
+ 
+-	return remap_pfn_range(vma, vma->vm_start, shm->paddr >> PAGE_SHIFT,
++	return remap_pfn_range(vma, vma->vm_start,
++			       (shm->paddr >> PAGE_SHIFT) + vma->vm_pgoff,
+ 			       size, vma->vm_page_prot);
+ }
+ 
+ #if LINUX_VERSION_CODE < KERNEL_VERSION(6, 12, 0)

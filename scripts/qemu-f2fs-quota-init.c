@@ -1,33 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0
 #include <linux/errno.h>
 #include <linux/quota.h>
-#include <linux/time_types.h>
 #include "qemu-probe.h"
 
 #define say(s) call(write, logfd, "<5>T65: " s "\n", sizeof("<5>T65: " s "\n") - 1, 0, 0)
 
 static int logfd;
-
-static int fixture_present(void)
-{
-    static const char expected[] = "t65-quota-fixture";
-    struct __kernel_timespec wait = {0, 50000000};
-    char buf[32];
-    for (int i = 0; i < 60; i++) {
-        int fd = call(openat, AT_FDCWD, "/sys/block/vda/serial", O_RDONLY, 0, 0);
-        if (fd >= 0) {
-            long n = call(read, fd, buf, sizeof(buf), 0, 0);
-            close(fd);
-            if (n != sizeof(expected) - 1 && !(n == sizeof(expected) && buf[n - 1] == '\n'))
-                return 0;
-            for (unsigned int j = 0; j < sizeof(expected) - 1; j++)
-                if (buf[j] != expected[j]) return 0;
-            return 1;
-        }
-        call(nanosleep, &wait, 0, 0, 0, 0);
-    }
-    return 0;
-}
 
 static long quota(int fd, unsigned int cmd, unsigned int type, void *data)
 {
@@ -69,7 +47,7 @@ void _start(void)
 {
     call(mount, "devtmpfs", "/dev", "devtmpfs", 0, 0);
     logfd = call(openat, AT_FDCWD, "/dev/kmsg", O_WRONLY, 0, 0);
-    if (call(mount, "sysfs", "/sys", "sysfs", MS_RDONLY, 0) || !fixture_present()) {
+    if (call(mount, "sysfs", "/sys", "sysfs", MS_RDONLY, 0) || !fixture_present("t65-quota-fixture")) {
         say("fixture rejected");
     } else if (call(mount, "/dev/vda", "/mnt", "f2fs", MS_NOSUID | MS_NODEV | MS_NOEXEC, 0)) {
         say("mount failed");

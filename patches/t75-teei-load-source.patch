@@ -1,0 +1,199 @@
+--- a/drivers/tee/teei/300/common/include/tee_drv.h
++++ b/drivers/tee/teei/300/common/include/tee_drv.h
+@@ -40,4 +40,7 @@
+ 	u8 hostname[TEE_MAX_HOSTNAME_SIZE];
+ 	void *data;
++	struct task_struct *load_owner;
++	const char *load_source;
++	int load_err;
+ };
+ 
+--- a/drivers/tee/teei/300/tz_driver/sysfs.c
++++ b/drivers/tee/teei/300/tz_driver/sysfs.c
+@@ -12,4 +12,5 @@
+ #include <linux/sched.h>
+ 
++#include <tee_drv.h>
+ #include <ut_drv.h>
+ #include <tz_dcih.h>
+@@ -218,4 +219,6 @@
+ 		       unsigned int slot)
+ {
++	struct tee_context *trace = NULL;
++	const char *source = "none", *err = "none";
+ 	const char *stage = "not_ready";
+ 	u32 res = 0, origin = 0;
+@@ -227,2 +230,6 @@
+ 
++	if (slot)
++		IMSG_PRINTK("TEEI load begin slot=%u kind=%s\n", slot,
++			    flags == TEEI_TA ? "ta" : "drv");
++
+ 	if (!is_teei_ready()) {
+@@ -265,4 +272,10 @@
+ 	new_entry->driver_id = 0;
+ 
++	if (slot) {
++		trace = ut_drv_context.tee;
++		trace->load_source = "client";
++		trace->load_err = 0;
++		WRITE_ONCE(trace->load_owner, current);
++	}
+ 	stage = "open";
+ 	res = TEEC_OpenSession(&ut_drv_context, &new_entry->session,
+@@ -274,4 +287,8 @@
+ 	}
+ 	if (flags == TEEI_DRV) {
++		if (trace) {
++			trace->load_source = "client";
++			trace->load_err = 0;
++		}
+ 		stage = "id";
+ 		res = get_driver_id(new_entry, &origin);
+@@ -300,11 +317,22 @@
+ 	kfree(new_entry);
+ exit:
++	if (trace) {
++		WRITE_ONCE(trace->load_owner, NULL);
++		source = trace->load_source;
++		if (trace->load_err == -ENOMEM)
++			err = "nomem";
++		else if (trace->load_err == -EINVAL)
++			err = "invalid";
++		else if (trace->load_err)
++			err = "other";
++	}
+ 	mutex_unlock(&drv_load_mutex);
+ report:
+ 	/* Slot 0 is outside the validated boot batch; never log request identifiers. */
+ 	if (slot)
+-		IMSG_PRINTK("TEEI load slot=%u kind=%s stage=%s rc=%d gp=0x%08x origin=%u\n",
++		IMSG_PRINTK("TEEI load slot=%u kind=%s stage=%s rc=%d gp=0x%08x origin=%u source=%s err=%s\n",
+ 			    slot, flags == TEEI_TA ? "ta" : "drv", stage, ret, res,
+-			    ret && origin <= TEEC_ORIGIN_TRUSTED_APP ? origin : 0);
++			    ret && origin <= TEEC_ORIGIN_TRUSTED_APP ? origin : 0,
++			    source, err);
+ 	return ret;
+ }
+--- a/drivers/tee/teei/300/tee/soter/call.c
++++ b/drivers/tee/teei/300/tee/soter/call.c
+@@ -10,4 +10,5 @@
+ #include <linux/errno.h>
+ #include <linux/slab.h>
++#include <linux/sched.h>
+ #include <tee_drv.h>
+ #include <linux/types.h>
+@@ -221,4 +222,13 @@
+ #endif
+ 
++static void soter_load_note(struct tee_context *ctx, const char *source, int err)
++{
++	/* Sessions may share this context; record only the loader task's first local failure. */
++	if (READ_ONCE(ctx->load_owner) == current && !ctx->load_err) {
++		ctx->load_source = source;
++		ctx->load_err = err;
++	}
++}
++
+ int soter_open_session(struct tee_context *ctx,
+ 		       struct tee_ioctl_open_session_arg *arg,
+@@ -226,5 +236,5 @@
+ {
+ 	struct soter_context_data *ctxdata = ctx->data;
+-	int rc;
++	int rc, transport, unpack;
+ 	struct tee_shm *shm;
+ 	struct optee_msg_arg *msg_arg;
+@@ -237,6 +247,8 @@
+ 	/* +2 for the meta parameters added below */
+ 	shm = get_msg_arg(ctx, arg->num_params + 2, &msg_arg, &msg_parg);
+-	if (IS_ERR(shm))
++	if (IS_ERR(shm)) {
++		soter_load_note(ctx, "shm", PTR_ERR(shm));
+ 		return PTR_ERR(shm);
++	}
+ 
+ 	msg_arg->cmd = OPTEE_MSG_CMD_OPEN_SESSION;
+@@ -256,14 +268,19 @@
+ 
+ 	rc = isee_to_msg_param(msg_arg->params + 2, arg->num_params, param);
+-	if (rc)
++	if (rc) {
++		soter_load_note(ctx, "pack", rc);
+ 		goto out;
++	}
+ 
+ 	sess = kzalloc(sizeof(*sess), GFP_KERNEL);
+ 	if (!sess) {
+ 		rc = -ENOMEM;
++		soter_load_note(ctx, "session", rc);
+ 		goto out;
+ 	}
+ 
+-	if (soter_do_call_with_arg(ctx, msg_parg)) {
++	transport = soter_do_call_with_arg(ctx, msg_parg);
++	if (transport) {
++		soter_load_note(ctx, "forward", transport);
+ 		msg_arg->ret = TEEC_ERROR_COMMUNICATION;
+ 		msg_arg->ret_origin = TEEC_ORIGIN_COMMS;
+@@ -284,5 +301,7 @@
+ 	}
+ 
+-	if (isee_from_msg_param(param, arg->num_params, msg_arg->params + 2)) {
++	unpack = isee_from_msg_param(param, arg->num_params, msg_arg->params + 2);
++	soter_load_note(ctx, unpack ? "unpack" : "reply", unpack);
++	if (unpack) {
+ 		arg->ret = TEEC_ERROR_COMMUNICATION;
+ 		arg->ret_origin = TEEC_ORIGIN_COMMS;
+@@ -340,5 +359,5 @@
+ 	phys_addr_t msg_parg;
+ 	struct soter_session *sess;
+-	int rc;
++	int rc, transport, unpack;
+ #ifdef CONFIG_MICROTRUST_TZDRIVER_DYNAMICAL_DEBUG
+ 	long time_used;
+@@ -349,10 +368,14 @@
+ 	sess = find_session(ctxdata, arg->session);
+ 	mutex_unlock(&ctxdata->mutex);
+-	if (!sess)
++	if (!sess) {
++		soter_load_note(ctx, "session", -EINVAL);
+ 		return -EINVAL;
++	}
+ 
+ 	shm = get_msg_arg(ctx, arg->num_params, &msg_arg, &msg_parg);
+-	if (IS_ERR(shm))
++	if (IS_ERR(shm)) {
++		soter_load_note(ctx, "shm", PTR_ERR(shm));
+ 		return PTR_ERR(shm);
++	}
+ 	msg_arg->cmd = OPTEE_MSG_CMD_INVOKE_COMMAND;
+ 	msg_arg->func = arg->func;
+@@ -361,6 +384,8 @@
+ 
+ 	rc = isee_to_msg_param(msg_arg->params, arg->num_params, param);
+-	if (rc)
++	if (rc) {
++		soter_load_note(ctx, "pack", rc);
+ 		goto out;
++	}
+ 
+ #ifdef CONFIG_MICROTRUST_TZDRIVER_DYNAMICAL_DEBUG
+@@ -380,5 +405,7 @@
+ #endif
+ 
+-	if (soter_do_call_with_arg(ctx, msg_parg)) {
++	transport = soter_do_call_with_arg(ctx, msg_parg);
++	if (transport) {
++		soter_load_note(ctx, "forward", transport);
+ 		msg_arg->ret = TEEC_ERROR_COMMUNICATION;
+ 		msg_arg->ret_origin = TEEC_ORIGIN_COMMS;
+@@ -398,5 +425,7 @@
+ #endif
+ 
+-	if (isee_from_msg_param(param, arg->num_params, msg_arg->params)) {
++	unpack = isee_from_msg_param(param, arg->num_params, msg_arg->params);
++	soter_load_note(ctx, unpack ? "unpack" : "reply", unpack);
++	if (unpack) {
+ 		msg_arg->ret = TEEC_ERROR_COMMUNICATION;
+ 		msg_arg->ret_origin = TEEC_ORIGIN_COMMS;

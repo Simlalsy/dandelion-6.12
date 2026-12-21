@@ -34,22 +34,33 @@ def main() -> int:
     parser.add_argument('template', type=Path)
     parser.add_argument('candidate', type=Path)
     parser.add_argument('image_gz', type=Path)
+    parser.add_argument('--ramdisk-bytes', type=int, default=5260, help='expected gzip ramdisk length')
     args = parser.parse_args()
 
     template = args.template.read_bytes()
     candidate = args.candidate.read_bytes()
     image = args.image_gz.read_bytes()
+    if (args.ramdisk_bytes <= 0 or any(len(b) < 2048 or b[:8] != b'ANDROID!' for b in (template, candidate))):
+        parser.error('expected two Android boot images and a positive ramdisk length')
     t = parse_header(template)
     c = parse_header(candidate)
-
+    if t['page'] != 2048 or c['page'] != 2048:
+        parser.error('expected 2048-byte boot pages')
+    offset = 2048 + align(c['kernel'], 2048)
+    ramdisk = candidate[offset:offset + c['ramdisk']]
     checks = {
         'Android boot page size 2048': t['page'] == c['page'] == 2048,
         'Android boot header version 2': t['version'] == c['version'] == 2,
-        'diagnostic ramdisk preserved at 5260 bytes': t['ramdisk'] == c['ramdisk'] == 5260,
+        f'diagnostic ramdisk preserved at {args.ramdisk_bytes} bytes': (
+            t['ramdisk'] == c['ramdisk'] == len(ramdisk) == args.ramdisk_bytes and ramdisk[:2] == b'\x1f\x8b'),
+        'header unchanged except kernel size and id': (template[12:576] == candidate[12:576] and
+                                                       template[608:2048] == candidate[608:2048]),
+        'zero kernel padding': not any(candidate[2048 + c['kernel']:offset]),
+        'v2 payload digest and padding': candidate[576:608] == hashlib.sha1(image + ramdisk).digest() + bytes(12),
         'second and recovery_dtbo stages unused': t['second'] == c['second'] == t['second_addr'] == c['second_addr'] == 0 and t['rec_size'] == c['rec_size'] == 0,
         'header kernel size equals Image.gz size': c['kernel'] == len(image),
         'kernel payload equals Image.gz': candidate[2048:2048 + c['kernel']] == image,
-        'cmdline/header fields 608..1631 unchanged': template[608:1632] == candidate[608:1632],
+        'dandelion kernel and ramdisk load addresses': (c['kernel_addr'], c['ramdisk_addr']) == (0x40080000, 0x51b00000),
     }
     old_tail = template[2048 + align(t['kernel'], 2048):]
     new_tail = candidate[2048 + align(c['kernel'], 2048):]

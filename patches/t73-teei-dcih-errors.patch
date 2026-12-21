@@ -1,0 +1,45 @@
+--- a/drivers/tee/teei/300/tz_dcih/tz_dcih.c
++++ b/drivers/tee/teei/300/tz_dcih/tz_dcih.c
+@@ -51,11 +51,8 @@
+ 	res = TEEC_InvokeCommand(&ut_drv->session, driver_param.cmd_id,
+ 				&op, &returnOrigin);
+ 	if (res != TEEC_SUCCESS) {
+-		int ret = get_result(&op);
+-
+-		IMSG_ERROR("failed to register dci buffer, res 0x%x ret 0x%x\n",
+-				 res, ret);
+-		return ret;
++		IMSG_ERROR("failed to register dci buffer, res 0x%x\n", res);
++		return -EIO;
+ 	}
+ 
+ 	return 0;
+@@ -81,11 +78,8 @@
+ 	res = TEEC_InvokeCommand(&ut_drv->session, driver_param.cmd_id,
+ 				&op, &returnOrigin);
+ 	if (res != TEEC_SUCCESS) {
+-		int ret = get_result(&op);
+-
+-		IMSG_ERROR("failed to free dci buffer, res 0x%x ret 0x%x\n",
+-				res, ret);
+-		return ret;
++		IMSG_ERROR("failed to free dci buffer, res 0x%x\n", res);
++		return -EIO;
+ 	}
+ 
+ 	return 0;
+@@ -235,12 +229,8 @@
+ 		res = TEEC_InvokeCommand(&ut_drv->session, driver_param.cmd_id,
+ 					&op, &returnOrigin);
+ 		if (res != TEEC_SUCCESS) {
+-			int ret = get_result(&op);
+-
+-			IMSG_ERROR("failed to notify TEE driver\n");
+-			IMSG_ERROR("(0x%x)res 0x%x ret 0x%x\n",
+-						driver_id, res, ret);
+-			return ret;
++			IMSG_ERROR("failed to notify TEE driver, res 0x%x\n", res);
++			return -EIO;
+ 		}
+ 	} else {
+ 		IMSG_DEBUG("dci slave: handler is done");

@@ -1,0 +1,217 @@
+--- a/drivers/tee/teei/300/tz_driver/include/teei_client_main.h
++++ b/drivers/tee/teei/300/tz_driver/include/teei_client_main.h
+@@ -66,8 +66,7 @@
+ int teei_new_capi_init(void);
+ int handle_new_capi_call(void *args);
+ 
+-int tz_load_drv_by_str(const char *buf);
+-int tz_load_ta_by_str(const char *buf);
++int tz_load_request(const char *buf, bool ta, unsigned int slot);
+ 
+ int teei_handle_move_core(int cpu);
+ int teei_move_cpu_context(int target_cpu_id, int original_cpu_id);
+--- a/drivers/tee/teei/300/tz_driver/sysfs.c
++++ b/drivers/tee/teei/300/tz_driver/sysfs.c
+@@ -190,25 +190,7 @@
+ 	return NULL;
+ }
+ 
+-static int open_driver_session(struct ut_drv_entry *ut_drv)
+-{
+-	struct TEEC_UUID *driver_uuid = &ut_drv->uuid;
+-	struct TEEC_Session *session = &ut_drv->session;
+-	unsigned int res;
+-
+-	res = TEEC_OpenSession(&ut_drv_context, session,
+-				driver_uuid, TEEC_LOGIN_PUBLIC,
+-				NULL, NULL, NULL);
+-
+-	if (res != TEEC_SUCCESS) {
+-		IMSG_DEBUG("failed to load driver, res 0x%0x\n", res);
+-		return -EINVAL;
+-	}
+-
+-	return 0;
+-}
+-
+-static int get_driver_id(struct ut_drv_entry *ut_drv)
++static u32 get_driver_id(struct ut_drv_entry *ut_drv, u32 *origin)
+ {
+ 	struct TEEC_Operation op = {0};
+ 	struct ut_drv_param driver_param;
+@@ -221,10 +203,10 @@
+ 					sizeof(struct ut_drv_param));
+ 
+ 	res = TEEC_InvokeCommand(&ut_drv->session,
+-					driver_param.cmd_id, &op, NULL);
++					driver_param.cmd_id, &op, origin);
+ 	if (res != TEEC_SUCCESS) {
+ 		IMSG_ERROR("driver ID query failed: 0x%x\n", res);
+-		return -EIO;
++		return res;
+ 	}
+ 
+ 	ut_drv->driver_id = get_result(&op);
+@@ -232,8 +214,10 @@
+ 	return 0;
+ }
+ 
+-static int load_ut_drv(struct TEEC_UUID *uuid, unsigned int flags)
+-{
+-	int res;
++static int load_ut_drv(struct TEEC_UUID *uuid, unsigned int flags,
++		       unsigned int slot)
++{
++	const char *stage = "not_ready";
++	u32 res = 0, origin = 0;
+ 	int ret = 0;
+ 	struct ut_drv_entry *new_entry, *tmp_entry;
+@@ -243,12 +227,14 @@
+ 
+ 	if (!is_teei_ready()) {
+ 		IMSG_WARN("TEE is not ready\n");
+-		return -EBUSY;
++		ret = -EBUSY;
++		goto report;
+ 	}
+ 
+ 	mutex_lock(&drv_load_mutex);
+ 
+ 	if (!is_context_init) {
++		stage = "context";
+ 		res = TEEC_InitializeContext(DRIVER_LOADER_HOSTNAME,
+ 						&ut_drv_context);
+ 		if (res != TEEC_SUCCESS) {
+@@ -262,10 +248,12 @@
+ 
+ 	tmp_entry = find_ut_drv_entry_by_uuid(uuid);
+ 	if (tmp_entry) {
++		stage = "duplicate";
+ 		IMSG_INFO("driver already loaded\n");
+ 		goto exit;
+ 	}
+ 
++	stage = "alloc";
+ 	new_entry = kzalloc(sizeof(struct ut_drv_entry), GFP_KERNEL);
+ 	if (!new_entry) {
+ 		IMSG_ERROR("failed to allocate memory for ut_drv_entry\n");
+@@ -276,13 +264,17 @@
+ 	memcpy(&new_entry->uuid, uuid, sizeof(struct TEEC_UUID));
+ 	new_entry->driver_id = 0;
+ 
+-	res = open_driver_session(new_entry);
++	stage = "open";
++	res = TEEC_OpenSession(&ut_drv_context, &new_entry->session,
++			       &new_entry->uuid, TEEC_LOGIN_PUBLIC,
++			       NULL, NULL, &origin);
+ 	if (res != TEEC_SUCCESS) {
+ 		ret = -EIO;
+ 		goto fail;
+ 	}
+ 	if (flags == TEEI_DRV) {
+-		res = get_driver_id(new_entry);
++		stage = "id";
++		res = get_driver_id(new_entry, &origin);
+ 		if (res != TEEC_SUCCESS) {
+ 			ret = -EIO;
+ 			goto fail_get_driver_id;
+@@ -292,6 +284,7 @@
+ 				new_entry->driver_id);
+ 	}
+ 	list_add_tail(&new_entry->list, &ut_drv_list);
++	stage = "linked";
+ 
+ 	if (is_uuid_equal(&new_entry->uuid, &spi_uuid)) {
+ 		IMSG_DEBUG("spi driver is loaded successful!\n");
+@@ -307,56 +300,26 @@
+ 	kfree(new_entry);
+ exit:
+ 	mutex_unlock(&drv_load_mutex);
++report:
++	/* Slot 0 is outside the validated boot batch; never log request identifiers. */
++	if (slot)
++		IMSG_PRINTK("TEEI load slot=%u kind=%s stage=%s rc=%d gp=0x%08x origin=%u\n",
++			    slot, flags == TEEI_TA ? "ta" : "drv", stage, ret, res,
++			    ret && origin <= TEEC_ORIGIN_TRUSTED_APP ? origin : 0);
+ 	return ret;
+ }
+ 
+ int tz_load_drv(struct TEEC_UUID *uuid)
+ {
+-	return load_ut_drv(uuid, TEEI_DRV);
+-}
+-int tz_load_ta_by_str(const char *buf)
++	return load_ut_drv(uuid, TEEI_DRV, 0);
++}
++
++int tz_load_request(const char *buf, bool ta, unsigned int slot)
+ {
+ 	struct TEEC_UUID uuid;
+-	size_t len = strlen(buf);
+-	int res;
+-
+-	if (len < UUID_STRING_LENGTH) {
+-		IMSG_ERROR("bad UUID length, buf '%s' len %zd\n",
+-				buf, len);
+-		return -EINVAL;
+-	}
+ 
+ 	str_to_uuid(&uuid, buf);
+-	print_uuid(&uuid);
+-
+-	res = load_ut_drv(&uuid, TEEI_TA);
+-	if (res)
+-		IMSG_DEBUG("load secure ta failed(uuid: %s)\n",
+-				buf);
+-
+-	return res;
+-}
+-int tz_load_drv_by_str(const char *buf)
+-{
+-	struct TEEC_UUID uuid;
+-	size_t len = strlen(buf);
+-	int res;
+-
+-	if (len < UUID_STRING_LENGTH) {
+-		IMSG_ERROR("bad UUID length, buf '%s' len %zd\n",
+-				buf, len);
+-		return -EINVAL;
+-	}
+-
+-	str_to_uuid(&uuid, buf);
+-	print_uuid(&uuid);
+-
+-	res = load_ut_drv(&uuid, TEEI_DRV);
+-	if (res)
+-		IMSG_DEBUG("load secure driver failed(uuid: %s)\n",
+-				buf);
+-
+-	return res;
++	return load_ut_drv(&uuid, ta ? TEEI_TA : TEEI_DRV, slot);
+ }
+ 
+ static ssize_t load_ut_drv_store(struct device *dev,
+@@ -374,7 +337,7 @@
+ 	str_to_uuid(&uuid, buf);
+ 	print_uuid(&uuid);
+ 
+-	ret = load_ut_drv(&uuid, TEEI_DRV);
++	ret = load_ut_drv(&uuid, TEEI_DRV, 0);
+ 	if (ret)
+ 		IMSG_ERROR("failed to load ut driver, ret %d\n", ret);
+ 
+--- a/drivers/tee/teei/300/tz_driver/teei_client_main.c
++++ b/drivers/tee/teei/300/tz_driver/teei_client_main.c
+@@ -716,10 +716,8 @@
+ 			for (i = 0; i < param.uuid_count; i++) {
+ 				int rc;
+ 
+-				if (teei_ta_flags & BIT(i))
+-					rc = tz_load_ta_by_str(param.uuids[i]);
+-				else
+-					rc = tz_load_drv_by_str(param.uuids[i]);
++				rc = tz_load_request(param.uuids[i],
++						     teei_ta_flags & BIT(i), i + 1);
+ 				if (rc)
+ 					failed++;
+ 			}

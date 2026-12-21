@@ -12,6 +12,7 @@ import tempfile
 import time
 
 sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from t57_layout import BACKUP, NAMES, SUPER_BYTES, parse_layout
 
 T39 = runpy.run_path(str(Path(__file__).with_name('qemu-t39.py')))
@@ -71,25 +72,53 @@ def prepare_image(tmp, machine, image, ramdisk, raddr, cmdline, dtb_path):
         '-device', f'loader,file=ramdisk.gz,addr={raddr:#x},force-raw=on']
 
 
-def build_probe(tmp, headers, source, directories):
-    elf = tmp / 'probe-init'
-    sp.run(['clang', '--target=aarch64-linux-gnu', '-std=gnu11', '-Wall', '-Wextra', '-Werror',
+def compile_elf(elf, headers, source, defines=(), *, compat_headers=None, includes=()):
+    arch = (['--target=armv7a-linux-gnueabihf', '-marm', '-fomit-frame-pointer', '-nostdinc',
+             '-isystem', headers, '-isystem', compat_headers] if compat_headers else
+            ['--target=aarch64-linux-gnu', '-I', headers])
+    sp.run(['clang', *arch, '-std=gnu11', '-Wall', '-Wextra', '-Werror',
             '-Os', '-ffreestanding', '-fno-stack-protector', '-fno-pic', '-fno-pie',
             '-nostdlib', '-static', '-fuse-ld=lld', '-Wl,-e,_start', '-Wl,--build-id=none',
-            '-Wl,-z,max-page-size=4096', '-I', headers, source, '-o', elf], check=True, timeout=30)
+            '-Wl,-z,max-page-size=4096', '-I', elf.parent, *[f'-I{i}' for i in includes],
+            *['-D' + d for d in defines], source, '-o', elf], check=True, timeout=30)
+    blob = elf.read_bytes()
+    bits, machine = (1, 40) if compat_headers else (2, 183)
+    if blob[:6] != b'\x7fELF' + bytes([bits, 1]) or blob[16:20] != bytes([2, 0, machine, 0]):
+        raise ValueError(f'unexpected probe executable: {source.name}')
+
+
+def compile_guest_module(tmp, tree, source, name, *, kbuild=''):
+    shutil.copyfile(source, tmp / f'{name}.c')
+    (tmp / 'Makefile').write_text(f'obj-m := {name}.o\n' + kbuild)
+    sp.run(['make', '-s', '-C', tree, f'M={tmp}', 'ARCH=arm64', 'LLVM=1', 'W=1', 'modules'],
+           check=True, timeout=90)
+    ko = (tmp / f'{name}.ko').read_bytes()
+    if ko[:6] != b'\x7fELF\x02\x01' or ko[16:20] != b'\x01\x00\xb7\x00':
+        raise ValueError('expected an arm64 relocatable module')
+    return ko
+
+
+def build_probe(tmp, headers, source, directories, files=(), defines=()):
+    elf = tmp / 'probe-init'
+    compile_elf(elf, headers, source, defines)
     newc = runpy.run_path(str(Path(__file__).with_name('pack-miniuser-boot.py')))['newc_entry']
     cpio = b''.join(newc(i, name, 0o040755, 2) for i, name in enumerate(directories, 1))
     cpio += newc(len(directories) + 1, 'init', 0o100755, 1, elf.read_bytes())
+    for i, (name, blob) in enumerate(files, len(directories) + 2):
+        cpio += newc(i, name, 0o100400, 1, blob)
     return gzip.compress(cpio + newc(0, 'TRAILER!!!', 0, 1), mtime=0)
 
 
-def make_disk(tmp, head, layout, live_audit=False):
+def make_disk(tmp, head, layout, live_audit=False, populate=None, extra_partitions=()):
     disk = tmp / 'vd.raw'
     with disk.open('xb') as f:
-        f.truncate(SUPER_BYTES + 2 * MIB)
+        f.truncate(SUPER_BYTES + (2 + len(extra_partitions)) * MIB)
     last = (MIB + SUPER_BYTES) // 512 - 1
-    sp.run(['sgdisk', f'--new=1:2048:{last}', '--change-name=1:super', disk],
-           stdout=sp.DEVNULL, check=True)
+    gpt = ['sgdisk', f'--new=1:2048:{last}', '--change-name=1:super']
+    for number, label in extra_partitions:
+        gpt.extend([f'--new={number}:{last + 1}:{last + 2048}', f'--change-name={number}:{label}'])
+        last += 2048
+    sp.run([*gpt, disk], stdout=sp.DEVNULL, check=True)
     with disk.open('r+b') as f:
         f.seek(MIB)
         f.write(head)
@@ -137,6 +166,8 @@ def make_disk(tmp, head, layout, live_audit=False):
                 (props / 'build.prop').write_bytes(AUDIT_SYSTEM_PROP)
             else:
                 (props / 'build.prop').write_text(f'ro.product.{name}.name=dandelion\n')
+            if populate:
+                populate(name, root)
             fs = tmp / f'{name}.ext4'
             blocks = min(16 * MIB, length) // 4096
             options = ['-N', '32', '-O', '^has_journal'] if name == 'odm' else []

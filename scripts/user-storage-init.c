@@ -394,24 +394,21 @@ static int probe_extent(int super, const struct extent *part)
     return !ret;
 }
 
-static void probe(int fd)
+static int probe(int fd)
 {
     __u64 capacity = 0;
-    if (ioctl(fd, BLKGETSIZE64, &capacity) || capacity != SUPER_BYTES) {
-        reject("device", -1);
-        return;
-    }
+    if (ioctl(fd, BLKGETSIZE64, &capacity) || capacity != SUPER_BYTES)
+        return reject("device", -1);
     if (!matches(fd, 4096, geometry, sizeof(geometry)) || !matches(fd, 8192, geometry, sizeof(geometry)) ||
-        !matches(fd, LP_PRIMARY, metadata, sizeof(metadata)) || !matches(fd, LP_BACKUP, metadata, sizeof(metadata))) {
-        reject("metadata", -1);
-        return;
-    }
+        !matches(fd, LP_PRIMARY, metadata, sizeof(metadata)) || !matches(fd, LP_BACKUP, metadata, sizeof(metadata)))
+        return reject("metadata", -1);
     const size_t count = sizeof(partitions) / sizeof(partitions[0]);
     for (size_t i = 0; i < count; i++) {
-        if (!clean_ext4(fd, &partitions[i])) { reject("ext4", i); return; }
+        if (!clean_ext4(fd, &partitions[i])) return reject("ext4", i);
     }
     log_value("LAYOUT confirmed=", count);
-    for (size_t i = 0; i < count; i++) if (!probe_extent(fd, &partitions[i])) break;
+    for (size_t i = 0; i < count; i++) if (!probe_extent(fd, &partitions[i])) return 0;
+    return 1;
 }
 
 #ifdef T59_ANDROID_FOUNDATIONS
@@ -461,13 +458,17 @@ static void probe_foundations(void)
 #define T61_CHILD_STACK_SIZE 16384
 #define T61_LOCAL_HEADER 0x04034b50UL
 
-static const char *const t61_loop_paths[] = {
+#define ROOT_COUNT (sizeof(partitions) / sizeof(partitions[0]))
+#ifndef T61_OUTER_DM_LINEAR
+static const char *const t61_paths[] = {
     "/dev/loop0", "/dev/loop1", "/dev/loop2", "/dev/loop3", "/dev/loop4",
 };
+#endif
 static const char *const t61_targets[] = {
     "/newroot", "/newroot/vendor", "/newroot/product", "/newroot/system_ext", "/newroot/odm",
 };
-static int t61_loop_fds[] = {-1, -1, -1, -1, -1};
+_Static_assert(ROOT_COUNT == sizeof(t61_targets) / sizeof(*t61_targets), "layout/target mismatch");
+static int t61_root_fds[] = {-1, -1, -1, -1, -1};
 static int t61_root_mounted[] = {0, 0, 0, 0, 0};
 static int t61_mounts;
 static int t61_apex_tmpfs, t61_apex_mounted;
@@ -507,13 +508,17 @@ static char *const t61_init_envp[] = {
 };
 #endif
 
-static void t61_log_mount(int ok, const struct extent *part, const char *loop_path,
+static void t61_log_mount(int ok, const struct extent *part, const char *device,
                           int mounts, const char *stage, long err, __u64 bytes)
 {
     put("<5>T57: STAGE t61_mount name=");
     put(part->name);
+#ifdef T61_OUTER_DM_LINEAR
+    put(" dm=");
+#else
     put(" loop=");
-    put(loop_path + 5);
+#endif
+    put(device + 5);
     put(" ok=");
     number(ok);
     put(" err=");
@@ -571,34 +576,179 @@ static long t61_verify_loop(int loop, __u64 offset, __u64 bytes)
     return 0;
 }
 
+#ifdef T61_OUTER_DM_LINEAR
+struct dm_linear_table {
+    struct dm_ioctl io;
+    struct dm_target_spec spec;
+    char params[64];
+};
+_Static_assert(sizeof(struct dm_ioctl) == 312 && sizeof(struct dm_target_spec) == 40, "DM ioctl ABI");
+static __u64 dm_devices[ROOT_COUNT];
+static char t61_paths[ROOT_COUNT][24];
+
+static char *dm_decimal(char *p, __u64 n)
+{
+    if (n >= 10) p = dm_decimal(p, n / 10);
+    *p++ = '0' + n % 10;
+    return p;
+}
+
+static void dm_header(void *buffer, size_t bytes, __u64 dev)
+{
+    unsigned char *p = buffer;
+    struct dm_ioctl *io = buffer;
+    for (size_t i = 0; i < bytes; i++) p[i] = 0;
+    io->version[0] = DM_VERSION_MAJOR;
+    io->data_size = bytes;
+    io->data_start = sizeof(*io);
+    io->dev = dev;
+}
+
+static long dm_command(int fd, long cmd, struct dm_ioctl *io, const char *step, size_t index)
+{
+    long ret = ioctl(fd, cmd, io);
+    put("<5>T72: DM op="); put(step); put(" name="); put(partitions[index].name);
+    put(" ret="); number(ret); send();
+    return ret;
+}
+
+static int dm_control(void)
+{
+    int fd = call(openat, AT_FDCWD, "/dev/mapper/control", O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0, 0, 0);
+    if (fd == -ENOENT)
+        fd = call(openat, AT_FDCWD, "/dev/device-mapper", O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0, 0, 0);
+    return fd;
+}
+
+static void dm_release(void)
+{
+    int fd = dm_control();
+    if (fd < 0) { log_value("DM cleanup control=", fd); return; }
+    for (int i = ROOT_COUNT - 1; i >= 0; i--) {
+        if (!dm_devices[i]) continue;
+        struct dm_ioctl io;
+        dm_header(&io, sizeof(io), dm_devices[i]);
+        if (!dm_command(fd, DM_DEV_REMOVE, &io, "remove", i)) dm_devices[i] = 0;
+    }
+    close(fd);
+}
+
+static int dm_verify_node(size_t index, int fd)
+{
+    struct statx st;
+    __u64 bytes = 0;
+    int ro = 0;
+    __u64 dev = dm_devices[index];
+    return !call(statx, fd, "", AT_EMPTY_PATH, STATX_TYPE, &st, 0) &&
+           (st.stx_mode & S_IFMT) == S_IFBLK && st.stx_rdev_major == ((dev >> 8) & 0xfff) &&
+           st.stx_rdev_minor == ((dev & 255) | ((dev >> 12) & 0xfff00)) &&
+           !ioctl(fd, BLKROGET, &ro) && ro == 1 && !ioctl(fd, BLKGETSIZE64, &bytes) &&
+           bytes == partitions[index].length;
+}
+
+static int dm_setup(int super)
+{
+    struct statx st;
+    if (call(statx, super, "", AT_EMPTY_PATH, STATX_TYPE, &st, 0) ||
+        (st.stx_mode & S_IFMT) != S_IFBLK || !st.stx_rdev_major) return reject("dm-source", -1);
+    int fd = dm_control();
+    if (fd < 0) return reject("dm-control", fd);
+    put("<5>T72: DM_SOURCE source=verified_fd"); send();
+    int created = 0, loaded = 0, resumed = 0, verified = 0;
+    static const char linear[] = "linear";
+    for (size_t i = 0; i < ROOT_COUNT; i++) {
+        const struct extent *part = &partitions[i];
+        struct dm_ioctl io;
+        dm_header(&io, sizeof(io), 0);
+        for (size_t n = 0; part->name[n]; n++) io.name[n] = part->name[n];
+        if (dm_command(fd, DM_DEV_CREATE, &io, "create", i) || !io.dev) break;
+        __u64 dev = dm_devices[i] = io.dev;
+        created++;
+        struct dm_linear_table table;
+        dm_header(&table, sizeof(table), dev);
+        table.io.flags = DM_READONLY_FLAG;
+        table.io.target_count = 1;
+        table.spec.length = part->length / 512;
+        for (size_t j = 0; j < sizeof(linear); j++) table.spec.target_type[j] = linear[j];
+        char params[64];
+        char *end = dm_decimal(params, st.stx_rdev_major);
+        *end++ = ':';
+        end = dm_decimal(end, st.stx_rdev_minor);
+        *end++ = ' ';
+        end = dm_decimal(end, part->offset / 512);
+        *end++ = 0;
+        size_t len = end - params;
+        for (size_t j = 0; j < len; j++) table.params[j] = params[j];
+        if (dm_command(fd, DM_TABLE_LOAD, &table.io, "load", i)) break;
+        loaded++;
+        dm_header(&io, sizeof(io), dev);
+        if (dm_command(fd, DM_DEV_SUSPEND, &io, "resume", i)) break;
+        resumed++;
+        dm_header(&table, sizeof(table), dev);
+        table.io.flags = DM_STATUS_TABLE_FLAG;
+        if (dm_command(fd, DM_TABLE_STATUS, &table.io, "table", i)) break;
+        const __u32 required = DM_READONLY_FLAG | DM_ACTIVE_PRESENT_FLAG;
+        const __u32 rejected = DM_SUSPEND_FLAG | DM_INTERNAL_SUSPEND_FLAG |
+                               DM_INACTIVE_PRESENT_FLAG | DM_BUFFER_FULL_FLAG;
+        if (table.io.dev != dev || (table.io.flags & (required | rejected)) != required ||
+            table.io.target_count != 1 || table.io.data_start != sizeof(io) ||
+            table.io.data_size < sizeof(io) + sizeof(table.spec) + len ||
+            table.spec.sector_start || table.spec.length != part->length / 512 ||
+            !equal((void *)table.spec.target_type, (void *)linear, sizeof(linear)) ||
+            !equal((void *)table.params, (void *)params, len)) break;
+        char *path = t61_paths[i];
+        static const char prefix[] = "/dev/dm-";
+        for (size_t j = 0; j < sizeof(prefix) - 1; j++) *path++ = prefix[j];
+        *dm_decimal(path, (dev & 255) | ((dev >> 12) & 0xfff00)) = 0;
+        verified++;
+    }
+    close(fd);
+    put("<5>T61Y: DM_SUMMARY created="); number(created); put(" loaded="); number(loaded);
+    put(" resumed="); number(resumed); put(" active_ro="); number(verified);
+    put(" expected="); number(ROOT_COUNT); send();
+    return verified == (int)ROOT_COUNT;
+}
+#endif
+
 static void t61_mount_one(int super, size_t index)
 {
+#ifdef T61_OUTER_DM_LINEAR
+    (void)super;
+#endif
     const struct extent *part = &partitions[index];
-    const char *loop_path = t61_loop_paths[index];
+    const char *device = t61_paths[index];
     const char *target = t61_targets[index];
-    int loop = open_ro(loop_path);
-    if (loop < 0) {
-        t61_log_mount(0, part, loop_path, t61_mounts, "loop_open", loop, 0);
+    int fd = open_ro(device);
+    if (fd < 0) {
+        t61_log_mount(0, part, device, t61_mounts, "open", fd, 0);
         return;
     }
-    long ret = t61_configure_loop(super, loop, part->offset, part->length);
+#ifdef T61_OUTER_DM_LINEAR
+    long ret = dm_verify_node(index, fd) ? 0 : -EIO;
+#else
+    long ret = t61_configure_loop(super, fd, part->offset, part->length);
+    if (!ret) ret = t61_verify_loop(fd, part->offset, part->length);
+#endif
     if (ret) {
-        t61_log_mount(0, part, loop_path, t61_mounts, "configure", ret, 0);
-        close(loop);
-        return;
-    }
-    ret = t61_verify_loop(loop, part->offset, part->length);
-    if (ret) {
-        t61_log_mount(0, part, loop_path, t61_mounts, "verify", ret, 0);
-        close(loop);
+        t61_log_mount(0, part, device, t61_mounts, "verify", ret, 0);
+        close(fd);
         return;
     }
     ret = call(mkdirat, AT_FDCWD, target, 0755, 0, 0, 0);
     if (ret && ret != -EEXIST) {
-        t61_log_mount(0, part, loop_path, t61_mounts, "mkdir", ret, 0);
-        close(loop);
+        t61_log_mount(0, part, device, t61_mounts, "mkdir", ret, 0);
+        close(fd);
         return;
     }
+#ifdef T61_OUTER_DM_LINEAR
+    struct statx target_st;
+    ret = call(statx, AT_FDCWD, target, AT_SYMLINK_NOFOLLOW, STATX_TYPE, &target_st, 0);
+    if (ret || (target_st.stx_mode & S_IFMT) != S_IFDIR) {
+        t61_log_mount(0, part, device, t61_mounts, "target", ret ? ret : -ENOTDIR, 0);
+        close(fd);
+        return;
+    }
+#endif
 #ifdef T61_READONLY_SUID_ROOTS
     long flags = MS_RDONLY | MS_NODEV | MS_NOATIME;
 #elif defined(T61_INIT_ALLOW_SUID)
@@ -609,22 +759,26 @@ static void t61_mount_one(int super, size_t index)
 #else
     long flags = MS_RDONLY | MS_NODEV | MS_NOSUID | MS_NOATIME;
 #endif
-    ret = call(mount, loop_path, target, "ext4", flags, "noload", 0);
+    ret = call(mount, device, target, "ext4", flags, "noload", 0);
     if (ret) {
-        t61_log_mount(0, part, loop_path, t61_mounts, "mount", ret, 0);
-        close(loop);
+        t61_log_mount(0, part, device, t61_mounts, "mount", ret, 0);
+        close(fd);
         return;
     }
-    t61_loop_fds[index] = loop;
+    t61_root_fds[index] = fd;
     t61_root_mounted[index] = 1;
     t61_mounts++;
-    t61_log_mount(1, part, loop_path, t61_mounts, "ok", 0, part->length);
+    t61_log_mount(1, part, device, t61_mounts, "ok", 0, part->length);
 }
 
 static void t61_mount_root(int super)
 {
-    for (size_t i = 0; i < sizeof(t61_loop_paths) / sizeof(t61_loop_paths[0]); i++)
+    for (size_t i = 0; i < ROOT_COUNT; i++) {
         t61_mount_one(super, i);
+#ifdef T61_OUTER_DM_LINEAR
+        if (!t61_root_mounted[i]) break;
+#endif
+    }
 }
 
 static int t61_open_regular(int root, const char *path, __u64 *size)
@@ -1873,6 +2027,74 @@ static void t61u_filter_fstab(void)
 }
 #endif
 
+#ifdef T61_BYNAME_NODES
+#define T76_BYNAME "/dev/block/platform/bootdevice/by-name"
+#define T76_ROLE(role, n) { T76_BYNAME "/" role, "PARTNAME=" role, "PARTN=" #n, \
+    { "/sys/class/block/mmcblk0p" #n "/uevent", "/sys/class/block/vda" #n "/uevent" }, \
+    { "/dev/block/mmcblk0p" #n, "/dev/block/vda" #n }, sizeof("PARTNAME=" role) - 1, sizeof("PARTN=" #n) - 1 }
+static const struct {
+    const char *link, *partname, *partn;
+    const char *event[2], *target[2];
+    size_t name_len, num_len;
+} t76_roles[] = {
+    T76_ROLE("md_udc", 13), T76_ROLE("cache", 40),
+    T76_ROLE("protect1", 15), T76_ROLE("protect2", 16),
+    T76_ROLE("nvdata", 12), T76_ROLE("nvcfg", 11), T76_ROLE("persist", 18),
+#ifdef T61_BYNAME_USERDATA
+    T76_ROLE("userdata", 41),
+#endif
+};
+#define T76_COUNT (sizeof(t76_roles) / sizeof(t76_roles[0]))
+static int t76_virt;
+
+static int t76_check_roles(void)
+{
+    const char *compat = "/sys/firmware/devicetree/base/compatible";
+    if (sysfs_token(compat, "xiaomi,dandelion", sizeof("xiaomi,dandelion") - 1, 0)) {
+        t76_virt = 0;
+    } else if (sysfs_token(compat, "linux,dummy-virt", sizeof("linux,dummy-virt") - 1, 0)) {
+        static const unsigned char tag[] = "t76-super-fixture";
+        unsigned char data[32];
+        int fd = open_ro("/sys/block/vda/serial");
+        if (fd < 0) return 0;
+        long n = call(read, fd, data, sizeof(data), 0, 0, 0);
+        close(fd);
+        if (n > 0 && data[n - 1] == '\n') n--;
+        if (n != (long)sizeof(tag) - 1 || !equal(data, tag, sizeof(tag) - 1)) return 0;
+        t76_virt = 1;
+    } else {
+        return 0;
+    }
+    for (size_t i = 0; i < T76_COUNT; i++) {
+        const char *event = t76_roles[i].event[t76_virt];
+        const char *name = t76_roles[i].partname;
+        const char *part = t76_roles[i].partn;
+        if (!sysfs_token(event, "DEVTYPE=partition", sizeof("DEVTYPE=partition") - 1, '\n') ||
+            !sysfs_token(event, part, t76_roles[i].num_len, '\n') ||
+            !sysfs_token(event, name, t76_roles[i].name_len, '\n')) {
+            put("<5>T76: BYNAME mismatch slot="); number(i + 1); send();
+            return 0;
+        }
+    }
+    put("<5>T76: BYNAME verified="); number(T76_COUNT); send();
+    return 1;
+}
+
+static int t76_create_links(void)
+{
+    static const char *const dirs[] = {
+        "/dev/block", "/dev/block/platform", "/dev/block/platform/bootdevice", T76_BYNAME,
+    };
+    for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++)
+        if (call(mkdirat, AT_FDCWD, dirs[i], 0755, 0, 0, 0)) return 0;
+    for (size_t i = 0; i < T76_COUNT; i++)
+        if (call(symlinkat, t76_roles[i].target[t76_virt], AT_FDCWD, t76_roles[i].link, 0, 0, 0))
+            return 0;
+    put("<5>T76: BYNAME links="); number(T76_COUNT); send();
+    return 1;
+}
+#endif
+
 static __attribute__((noreturn)) void t61_init_child(void)
 {
     long dup_out = call(dup3, kmsg, 1, 0, 0, 0, 0);
@@ -1909,6 +2131,10 @@ static __attribute__((noreturn)) void t61_init_child(void)
     put("<5>T61E: PRIVATE ret=");
     number(ret);
     send();
+    if (ret) {
+        call(exit_group, 126, 0, 0, 0, 0, 0);
+        __builtin_unreachable();
+    }
     long u_dev = call(umount2, "/dev", T61_MNT_DETACH, 0, 0, 0, 0);
 #ifdef T61_INIT_BIG_DEV_TMPFS
     long m_dev = call(mount, "tmpfs", "/dev", "tmpfs", MS_NOSUID | MS_NOEXEC,
@@ -1958,80 +2184,14 @@ static __attribute__((noreturn)) void t61_init_child(void)
         number(pty_fd);
         send();
 #endif
-#ifdef T61_BYNAME_NODES
-        static const char *const t61s_dirs[] = {
-            "/dev/block",
-            "/dev/block/platform",
-            "/dev/block/platform/bootdevice",
-            "/dev/block/platform/bootdevice/by-name",
-        };
-        static const struct {
-            const char *target;
-            const char *link;
-        } t61s_links[] = {
-            {"/dev/block/mmcblk0p13", "/dev/block/platform/bootdevice/by-name/md_udc"},
-            {"/dev/block/mmcblk0p40", "/dev/block/platform/bootdevice/by-name/cache"},
-            {"/dev/block/mmcblk0p15", "/dev/block/platform/bootdevice/by-name/protect1"},
-            {"/dev/block/mmcblk0p16", "/dev/block/platform/bootdevice/by-name/protect2"},
-            {"/dev/block/mmcblk0p12", "/dev/block/platform/bootdevice/by-name/nvdata"},
-            {"/dev/block/mmcblk0p11", "/dev/block/platform/bootdevice/by-name/nvcfg"},
-            {"/dev/block/mmcblk0p18", "/dev/block/platform/bootdevice/by-name/persist"},
-        };
-        long t61s_dirs_ok = 0, t61s_links_ok = 0;
-        for (size_t i = 0; i < sizeof(t61s_dirs) / sizeof(t61s_dirs[0]); i++) {
-            long r = call(mkdirat, AT_FDCWD, t61s_dirs[i], 0755, 0, 0, 0);
-            if (!r) t61s_dirs_ok++;
-            put("<5>T61S: BYNAME MKDIR path=");
-            put(t61s_dirs[i]);
-            put(" ret=");
-            number(r);
-            send();
-        }
-        for (size_t i = 0; i < sizeof(t61s_links) / sizeof(t61s_links[0]); i++) {
-            long r = call(symlinkat, t61s_links[i].target, AT_FDCWD, t61s_links[i].link, 0, 0, 0);
-            if (!r) t61s_links_ok++;
-            put("<5>T61S: BYNAME SYMLINK path=");
-            put(t61s_links[i].link);
-            put(" target=");
-            put(t61s_links[i].target);
-            put(" ret=");
-            number(r);
-            send();
-        }
-        put("<5>T61S: BYNAME dirs_ok=");
-        number(t61s_dirs_ok);
-        put(" links_ok=");
-        number(t61s_links_ok);
-        put(" expected=7");
-        send();
-#ifdef T61_BYNAME_USERDATA
-        static const struct {
-            const char *target;
-            const char *link;
-        } t61v_links[] = {
-            {"/dev/block/mmcblk0p41", "/dev/block/platform/bootdevice/by-name/userdata"},
-        };
-        long t61v_links_ok = 0;
-        for (size_t i = 0; i < sizeof(t61v_links) / sizeof(t61v_links[0]); i++) {
-            long r = call(symlinkat, t61v_links[i].target, AT_FDCWD, t61v_links[i].link, 0, 0, 0);
-            if (!r) t61v_links_ok++;
-            put("<5>T61V: BYNAME SYMLINK path=");
-            put(t61v_links[i].link);
-            put(" target=");
-            put(t61v_links[i].target);
-            put(" ret=");
-            number(r);
-            send();
-        }
-        put("<5>T61V: BYNAME links_ok=");
-        number(t61s_links_ok + t61v_links_ok);
-        put(" added=");
-        number(t61v_links_ok);
-        put(" expected=8");
-        send();
-#endif
-#endif
     }
+#ifdef T61_BYNAME_NODES
+    if (m_dev || !t76_create_links()) {
+        put("<5>T76: BYNAME setup failed"); send();
+        call(exit_group, 126, 0, 0, 0, 0, 0);
+        __builtin_unreachable();
+    }
+#endif
     put("<5>T61E: DEV umount=");
     number(u_dev);
     put(" mount=");
@@ -2214,281 +2374,13 @@ static void t61_log_init_status(const char *tag, long pid, int status, long wait
     send();
 }
 
-#ifdef T61_OUTER_DM_LINEAR
-struct t61y_load_buf {
-    struct dm_ioctl io;
-    struct dm_target_spec spec;
-    char params[16];
-};
-_Static_assert(sizeof(struct dm_ioctl) == 312, "T61Y dm_ioctl ABI");
-_Static_assert(sizeof(struct dm_target_spec) == 40, "T61Y dm_target_spec ABI");
-_Static_assert(sizeof(struct t61y_load_buf) == 368, "T61Y table load ABI");
-
-static void t61y_zero(void *ptr, size_t len)
-{
-    unsigned char *p = ptr;
-    for (size_t i = 0; i < len; i++) p[i] = 0;
-}
-
-static void t61y_copy_name(char *dst, const char *src)
-{
-    size_t i = 0;
-    while (i < DM_NAME_LEN - 1 && src[i]) {
-        dst[i] = src[i];
-        i++;
-    }
-}
-
-static void t61y_init_header(struct dm_ioctl *io, const char *name, __u32 data_size,
-                             __u32 data_start, __u32 target_count, __u32 flags)
-{
-    t61y_zero(io, data_size);
-    io->version[0] = 4;
-    io->version[1] = 0;
-    io->version[2] = 0;
-    io->data_size = data_size;
-    io->data_start = data_start;
-    io->target_count = target_count;
-    io->flags = flags;
-    t61y_copy_name(io->name, name);
-}
-
-#ifndef T61_OUTER_DM_SYSFS_SOURCE
-static void t61y_params(char *out, unsigned long long start)
-{
-    static const char prefix[] = "179:38 ";
-    size_t n = 0;
-    while (prefix[n]) {
-        out[n] = prefix[n];
-        n++;
-    }
-    char rev[24];
-    size_t rn = 0;
-    if (!start) {
-        rev[rn++] = '0';
-    } else {
-        while (start) {
-            rev[rn++] = (char)('0' + start % 10);
-            start /= 10;
-        }
-    }
-    while (rn) out[n++] = rev[--rn];
-    out[n] = 0;
-}
-#endif
-
-#ifdef T61_OUTER_DM_SYSFS_SOURCE
-static char t61y_source_dev[32] = "179:38";
-
-static void t61z_source_log(const char *path, long open_ret, long read_ret, long accepted)
-{
-    put("<5>T61Z: DM_SOURCE path=");
-    put(path);
-    put(" open_ret=");
-    number(open_ret);
-    put(" read_ret=");
-    number(read_ret);
-    put(" accepted=");
-    number(accepted);
-    send();
-}
-
-static void t61z_read_source_dev(void)
-{
-    static const char path0[] = "/sys/class/block/mmcblk0p38/dev";
-    static const char path1[] = "/sys/block/mmcblk0p38/dev";
-    const char *paths[2] = {path0, path1};
-    for (size_t i = 0; i < 2; i++) {
-        long fd = call(openat, AT_FDCWD, paths[i], O_RDONLY | O_CLOEXEC, 0, 0, 0);
-        if (fd < 0) {
-            t61z_source_log(paths[i], fd, 0, 0);
-            continue;
-        }
-        unsigned char raw[32];
-        size_t n = 0;
-        long rr = 0;
-        while (n < sizeof(raw) - 1) {
-            rr = call(read, fd, raw + n, sizeof(raw) - 1 - n, 0, 0, 0);
-            if (rr == -EINTR) continue;
-            if (rr <= 0) break;
-            n += (size_t)rr;
-        }
-        close(fd);
-        if (rr < 0) {
-            t61z_source_log(paths[i], fd, rr, 0);
-            continue;
-        }
-        size_t len = n;
-        while (len > 0 && (raw[len - 1] == '\n' || raw[len - 1] == '\r' ||
-                           raw[len - 1] == ' ' || raw[len - 1] == '\t')) len--;
-        int valid = len > 0 && len < sizeof(t61y_source_dev);
-        int colon = 0, before = 0, after = 0;
-        for (size_t j = 0; j < len && valid; j++) {
-            unsigned char c = raw[j];
-            if (c >= '0' && c <= '9') {
-                if (!colon) before++;
-                else after++;
-            } else if (c == ':' && !colon) {
-                colon = 1;
-            } else {
-                valid = 0;
-            }
-        }
-        if (!valid || colon != 1 || before < 1 || after < 1) {
-            t61z_source_log(paths[i], fd, (long)n, 0);
-            continue;
-        }
-        for (size_t j = 0; j < len; j++) t61y_source_dev[j] = (char)raw[j];
-        t61y_source_dev[len] = 0;
-        t61z_source_log(paths[i], fd, (long)n, 1);
-        put("<5>T61Z: DM_SOURCE source_dev=");
-        put(t61y_source_dev);
-        put(" source=sysfs");
-        send();
-        return;
-    }
-    put("<5>T61Z: DM_SOURCE source_dev=");
-    put(t61y_source_dev);
-    put(" source=fallback");
-    send();
-}
-
-static void t61y_params_dynamic(char *out, unsigned long long start)
-{
-    size_t n = 0;
-    while (t61y_source_dev[n]) {
-        out[n] = t61y_source_dev[n];
-        n++;
-    }
-    out[n++] = ' ';
-    char rev[24];
-    size_t rn = 0;
-    if (!start) {
-        rev[rn++] = '0';
-    } else {
-        while (start) {
-            rev[rn++] = (char)('0' + start % 10);
-            start /= 10;
-        }
-    }
-    while (rn) out[n++] = rev[--rn];
-    out[n] = 0;
-}
-#endif
-
-static void t61y_log(const char *op, const char *name, long ret, const struct dm_ioctl *io)
-{
-    put("<5>T61Y: DM op=");
-    put(op);
-    put(" name=");
-    put(name);
-    put(" ret=");
-    number(ret);
-    put(" errno=");
-    number(ret < 0 ? -ret : 0);
-    put(" dev=");
-    number((long)io->dev);
-    put(" flags=");
-    number((long)io->flags);
-    send();
-}
-
-static void t61y_dm_setup(void)
-{
-#ifdef T61_OUTER_DM_SYSFS_SOURCE
-    t61z_read_source_dev();
-#endif
-    static const struct {
-        const char *name;
-        unsigned long long start;
-        unsigned long long length;
-    } maps[] = {
-        {"system", 2048ULL, 4117224ULL},
-        {"vendor", 4119272ULL, 1059576ULL},
-        {"product", 5178848ULL, 1509792ULL},
-        {"odm", 6688640ULL, 2560ULL},
-        {"system_ext", 6691200ULL, 871304ULL},
-    };
-    static const char control0[] = "/dev/mapper/control";
-    static const char control1[] = "/dev/device-mapper";
-    const char *control = control0;
-    long fd = call(openat, AT_FDCWD, control, O_RDWR | O_CLOEXEC, 0, 0, 0);
-    if (fd < 0) {
-        control = control1;
-        fd = call(openat, AT_FDCWD, control, O_RDWR | O_CLOEXEC, 0, 0, 0);
-    }
-    put("<5>T61Y: DM control path=");
-    put(control);
-    put(" fd=");
-    number(fd);
-    send();
-    if (fd < 0) return;
-    long created = 0, loaded = 0, resumed = 0, active_ro = 0;
-    for (size_t i = 0; i < sizeof(maps) / sizeof(maps[0]); i++) {
-        struct dm_ioctl io;
-        t61y_init_header(&io, maps[i].name, 312, 0, 0, 0);
-        long ret = ioctl(fd, DM_DEV_CREATE, &io);
-        t61y_log("create", maps[i].name, ret, &io);
-        if (ret) continue;
-        created++;
-        struct t61y_load_buf load;
-        t61y_init_header(&load.io, maps[i].name, 368, 312, 1, DM_READONLY_FLAG);
-        load.spec.sector_start = 0;
-        load.spec.length = maps[i].length;
-        load.spec.status = 0;
-        load.spec.next = 0;
-        static const char target_type[] = "linear";
-        for (size_t j = 0; j < sizeof(target_type); j++) load.spec.target_type[j] = target_type[j];
-#ifdef T61_OUTER_DM_SYSFS_SOURCE
-        t61y_params_dynamic(load.params, maps[i].start);
-#else
-        t61y_params(load.params, maps[i].start);
-#endif
-        ret = ioctl(fd, DM_TABLE_LOAD, &load);
-        t61y_log("load", maps[i].name, ret, &load.io);
-        if (ret) continue;
-        loaded++;
-        t61y_init_header(&io, maps[i].name, 312, 0, 0, 0);
-        ret = ioctl(fd, DM_DEV_SUSPEND, &io);
-        t61y_log("resume", maps[i].name, ret, &io);
-        if (ret) continue;
-        resumed++;
-        t61y_init_header(&io, maps[i].name, 312, 0, 0, 0);
-        ret = ioctl(fd, DM_DEV_STATUS, &io);
-        t61y_log("status", maps[i].name, ret, &io);
-        long ok = ret == 0 && io.dev != 0 &&
-                  (io.flags & (DM_READONLY_FLAG | DM_ACTIVE_PRESENT_FLAG)) ==
-                      (DM_READONLY_FLAG | DM_ACTIVE_PRESENT_FLAG) &&
-                  !(io.flags & DM_SUSPEND_FLAG);
-        put("<5>T61Y: DM VERIFY name=");
-        put(maps[i].name);
-        put(" active_ro=");
-        number(ok);
-        put(" dev=");
-        number((long)io.dev);
-        put(" flags=");
-        number((long)io.flags);
-        send();
-        if (ok) active_ro++;
-    }
-    put("<5>T61Y: DM_SUMMARY created=");
-    number(created);
-    put(" loaded=");
-    number(loaded);
-    put(" resumed=");
-    number(resumed);
-    put(" active_ro=");
-    number(active_ro);
-    put(" expected=5");
-    send();
-    close(fd);
-}
-#endif
-
 static void t61_probe_init_child(void)
 {
-#ifdef T61_OUTER_DM_LINEAR
-    t61y_dm_setup();
+#ifdef T61_BYNAME_NODES
+    if (!t76_check_roles()) {
+        put("<5>T76: SKIP reason=unverified-byname"); send();
+        return;
+    }
 #endif
 #ifdef T61_READONLY_SUID_ROOTS
     put("<5>T61P: ROOTS ro=1 nodev=1 nosuid=0 noexec=0 mounts=");
@@ -2692,15 +2584,15 @@ static void t61_cleanup(void)
         if (!ret) {
             t61_root_mounted[i] = 0;
             if (t61_mounts > 0) t61_mounts--;
-            if (t61_loop_fds[i] >= 0) {
-                close(t61_loop_fds[i]);
-                t61_loop_fds[i] = -1;
+            if (t61_root_fds[i] >= 0) {
+                close(t61_root_fds[i]);
+                t61_root_fds[i] = -1;
             }
         }
     }
 }
 
-static void t61_canonical_root(void)
+static void t61_canonical_root(int super)
 {
     const long count = (long)(sizeof(partitions) / sizeof(partitions[0]));
     if (mounted != count || !init_ok) {
@@ -2714,14 +2606,21 @@ static void t61_canonical_root(void)
     put("<5>T57: STAGE t61_begin mounts=0 apex=0 legacy=");
     number(mounted);
     send();
-    int super = open_super();
-    if (super < 0) {
-        put("<5>T57: STAGE t61_super ok=0 err=");
-        number(super);
-        send();
+#ifdef T61_OUTER_DM_LINEAR
+    if (!dm_setup(super)) {
+        dm_release();
         return;
     }
+#endif
     t61_mount_root(super);
+#ifdef T61_OUTER_DM_LINEAR
+    if (t61_mounts != count) {
+        put("<5>T72: SKIP reason=dm-mounts mounted="); number(t61_mounts); send();
+        t61_cleanup();
+        dm_release();
+        return;
+    }
+#endif
 #ifdef T61_ROOT_DISCOVERY
     t61_discover_root();
 #endif
@@ -2746,7 +2645,9 @@ static void t61_canonical_root(void)
     }
 #endif
     t61_cleanup();
-    close(super);
+#ifdef T61_OUTER_DM_LINEAR
+    dm_release();
+#endif
 }
 #endif
 
@@ -2764,10 +2665,18 @@ __attribute__((noreturn, used)) void _start(void)
     }
     long pid = call(getpid, 0, 0, 0, 0, 0, 0);
     log_value("ENTER pid=", pid);
+    int fd = -1;
     if (pid == 1 && !dev && !sys && !call(mkdirat, AT_FDCWD, ROOT, 0700, 0, 0, 0)) {
-        int fd = open_super();
+        fd = open_super();
         if (fd < 0) reject("device", fd);
+#ifdef T61_CANONICAL_ROOT
+        else if (!probe(fd)) {
+            close(fd);
+            fd = -1;
+        }
+#else
         else { probe(fd); close(fd); }
+#endif
     } else {
         reject("setup", -1);
     }
@@ -2776,7 +2685,10 @@ __attribute__((noreturn, used)) void _start(void)
     probe_foundations();
 #endif
 #ifdef T61_CANONICAL_ROOT
-    t61_canonical_root();
+    if (fd >= 0) {
+        t61_canonical_root(fd);
+        close(fd);
+    }
 #endif
     log_value("HOLD pid=", pid);
 #ifdef T58_CAPTURE_EXIT
