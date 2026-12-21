@@ -10,9 +10,9 @@ Thank you for helping make Linux 6.12 on MediaTek MT6762G more useful, reproduci
 
 ### 1. 先了解项目边界
 
-当前已验证的是：**6.12 内核在特定 Redmi 9A / MT6762G 真机上完成内核初始化并进入 EL0，执行内存态最小诊断 init**。尚未验证 Android first-stage init、Android 框架、存储挂载、显示、音频、基带等完整功能。请不要在 issue、PR 或发布说明中把当前结果写成“Android 已启动”。
+以首页的[最新进展](README.md#最新进展)区分实机证据、QEMU 对照和尚未验证的能力。到达 Android init 不代表已进入桌面；issue、PR 和发布说明须写明验证阶段。
 
-技术总览见 [`README.md`](README.md) 与 [`docs/17-bringup-report.md`](docs/17-bringup-report.md)；最细的中文原始实验记录见 [`docs/16-t32-ladder-fdt-fix.md`](docs/16-t32-ladder-fdt-fix.md)。
+从[主题导航](README.md#文档导航)查找报告、脚本和补丁；[离线复现](README.md#离线复现)列出无需设备的检查。早期 EL0 阶段见[双语报告](docs/17-bringup-report.md)与[中文实验记录](docs/16-t32-ladder-fdt-fix.md)。
 
 ### 2. 硬件安全是第一位
 
@@ -91,9 +91,9 @@ git status --short
 
 ### 1. Know the current boundary
 
-What is verified today: **the 6.12 kernel completes kernel initialization on a specific Redmi 9A / MT6762G device, enters EL0, and runs a memory-only diagnostic init**. Android first-stage init, Android framework, storage mounting, display, audio, modem, and other full-system features are not yet validated. Never describe the current state as “Android boots”.
+Use [latest progress](README.md#latest-progress) to distinguish hardware evidence, QEMU controls and unverified capabilities. Reaching Android init is not a working desktop. State the verified stage in issues, pull requests and releases.
 
-Start with [`README.md`](README.md) and the detailed [`docs/17-bringup-report.md`](docs/17-bringup-report.md). The most granular chronological laboratory record is the Chinese [`docs/16-t32-ladder-fdt-fix.md`](docs/16-t32-ladder-fdt-fix.md).
+Use the [topic map](README.md#documentation-map) for reports, tools and patches, or [run the offline checks](README.md#reproduce-the-checks-offline) without a phone. The [bilingual report](docs/17-bringup-report.md) and [Chinese laboratory notebook](docs/16-t32-ladder-fdt-fix.md) cover early EL0 bring-up.
 
 ### 2. Hardware safety comes first
 
