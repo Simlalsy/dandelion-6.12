@@ -1,0 +1,87 @@
+--- a/drivers/misc/bringup_fdt_override.c
++++ b/drivers/misc/bringup_fdt_override.c
+@@ -8,17 +8,68 @@
+ #include <linux/init.h>
+ #include <linux/kernel.h>
+ #include <linux/libfdt.h>
++#include <linux/of.h>
+ #include <linux/of_fdt.h>
++#include <linux/sizes.h>
++#include <linux/unaligned.h>
+ #include <asm/memory.h>
+ #include "bringup_fdt_blob.h"
+ 
+ /* Made non-static by install-t47-fdt-override.py so the raw FDT export stays valid. */
+ extern u32 of_fdt_crc32;
+ 
++#if !IS_ENABLED(CONFIG_DRM_FBDEV_EMULATION)
++static __be32 xinli_fps_x100;
++
++static u32 __init xinli_lk_fps(const void *fdt)
++{
++	/* The packed LK name includes both the explicit and implicit NUL. */
++	static const char name[] __initconst = "nt36525b_vdo_hdp_boe_xinli_drv\0";
++	const char *node_name;
++	const u8 *tag;
++	u64 base;
++	u32 fps;
++	int chosen, len;
++
++	chosen = fdt_path_offset(fdt, "/chosen");
++	if (chosen < 0)
++		return 0;
++	node_name = fdt_get_name(fdt, chosen, NULL);
++	if (!node_name || strcmp(node_name, "chosen"))
++		return 0;
++	tag = fdt_getprop(fdt, chosen, "atag,videolfb", &len);
++	if (!tag || len != 20 + sizeof(name))
++		return 0;
++	base = get_unaligned_le64(tag);
++	fps = get_unaligned_le32(tag + 12);
++	if (!base || !IS_ALIGNED(base, SZ_4K) || get_unaligned_le32(tag + 8) != 1 ||
++	    (fps != 6070 && fps != 6089) || get_unaligned_le32(tag + 16) != 0xfb0000 ||
++	    memcmp(tag + 20, name, sizeof(name)))
++		return 0;
++	return fps;
++}
++
++static int __init xinli_publish_fps(void)
++{
++	/* Live OF keeps both the property and its value after free_initmem(). */
++	static struct property prop = {
++		.name = "xiaomi,xinli-fps-x100",
++		.length = sizeof(xinli_fps_x100),
++		.value = &xinli_fps_x100,
++	};
++
++	if (!xinli_fps_x100 || !of_chosen ||
++	    strcmp(kbasename(of_chosen->full_name), "chosen") ||
++	    !of_machine_is_compatible("xiaomi,dandelion"))
++		return 0;
++	return of_add_property(of_chosen, &prop);
++}
++early_initcall(xinli_publish_fps);
++#endif
++
+ void __init bringup_override_fdt(void)
+ {
+ 	const void *incoming = initial_boot_params;
+-	phys_addr_t incoming_pa = initial_boot_params_pa;
+ 	phys_addr_t embedded_pa = __pa_symbol(bringup_board_dtb);
+ 	u32 incoming_size;
+ 	u32 embedded_size;
+@@ -33,9 +84,12 @@
+ 	}
+ 	incoming_size = fdt_totalsize(incoming);
+ 	embedded_size = fdt_totalsize(bringup_board_dtb);
+-	pr_info("T47FDT: keep %u-byte bootloader FDT at %pa for early scan and reservations; unflatten embedded %u-byte mainline FDT at %pa\n",
+-		incoming_size, &incoming_pa, embedded_size, &embedded_pa);
++	pr_info("T47FDT: keep %u-byte bootloader FDT for early scan and reservations; unflatten embedded %u-byte mainline FDT\n",
++		incoming_size, embedded_size);
++#if !IS_ENABLED(CONFIG_DRM_FBDEV_EMULATION)
++	xinli_fps_x100 = cpu_to_be32(xinli_lk_fps(incoming));
++#endif
+ 	initial_boot_params = (void *)bringup_board_dtb;
+ 	initial_boot_params_pa = embedded_pa;
+ 	of_fdt_crc32 = crc32_be(~0, bringup_board_dtb, embedded_size);
+ }

@@ -1,0 +1,235 @@
+MTK CMDQ: serialize IRQ admission, power transitions and clock cleanup
+
+Adapted from haretic/android-kernel-mt6765-rabbitr1 61713405a.
+Preserve the 6.12 controller and callbacks without newer VM routing.
+Apply the GCE width to streaming as well as coherent DMA and close
+the shared IRQ gate before releasing managed resources.
+
+--- a/drivers/mailbox/mtk-cmdq-mailbox.c
++++ b/drivers/mailbox/mtk-cmdq-mailbox.c
+@@ -83,6 +83,8 @@
+ 	struct cmdq_thread	*thread;
+ 	struct clk_bulk_data	*clocks;
+ 	bool			suspended;
++	bool			clocks_enabled;
++	bool			irq_ready;
+ };
+ 
+ struct gce_plat {
+@@ -151,11 +153,13 @@
+ 	writel(CMDQ_THR_RESUME, thread->base + CMDQ_THR_SUSPEND_TASK);
+ }
+ 
+-static void cmdq_init(struct cmdq *cmdq)
+-{
+-	int i;
+-
+-	WARN_ON(clk_bulk_enable(cmdq->pdata->gce_num, cmdq->clocks));
++static int cmdq_init(struct cmdq *cmdq)
++{
++	int i, ret;
++
++	ret = clk_bulk_enable(cmdq->pdata->gce_num, cmdq->clocks);
++	if (ret)
++		return ret;
+ 
+ 	cmdq_gctl_value_toggle(cmdq, true);
+ 
+@@ -163,6 +167,7 @@
+ 	for (i = 0; i <= CMDQ_MAX_EVENT; i++)
+ 		writel(i, cmdq->base + CMDQ_SYNC_TOKEN_UPDATE);
+ 	clk_bulk_disable(cmdq->pdata->gce_num, cmdq->clocks);
++	return 0;
+ }
+ 
+ static int cmdq_thread_reset(struct cmdq *cmdq, struct cmdq_thread *thread)
+@@ -303,21 +308,30 @@
+ 	unsigned long irq_status, flags = 0L;
+ 	int bit;
+ 
++	/* Pair with gate publication after initialization and power transitions. */
++	if (!smp_load_acquire(&cmdq->irq_ready))
++		return IRQ_NONE;
++	if (IS_ENABLED(CONFIG_PM) && pm_runtime_get_if_active(cmdq->mbox.dev) <= 0)
++		return IRQ_NONE;
++
+ 	irq_status = readl(cmdq->base + CMDQ_CURR_IRQ_STATUS) & cmdq->irq_mask;
+ 	if (!(irq_status ^ cmdq->irq_mask))
+-		return IRQ_NONE;
++		goto out;
+ 
+ 	for_each_clear_bit(bit, &irq_status, cmdq->pdata->thread_nr) {
+ 		struct cmdq_thread *thread = &cmdq->thread[bit];
+ 
+-		spin_lock_irqsave(&thread->chan->lock, flags);
++		spin_lock_irqsave(&cmdq->mbox.chans[bit].lock, flags);
+ 		cmdq_thread_irq_handler(cmdq, thread);
+-		spin_unlock_irqrestore(&thread->chan->lock, flags);
+-	}
+-
+-	pm_runtime_mark_last_busy(cmdq->mbox.dev);
+-
+-	return IRQ_HANDLED;
++		spin_unlock_irqrestore(&cmdq->mbox.chans[bit].lock, flags);
++	}
++
++out:
++	if (IS_ENABLED(CONFIG_PM)) {
++		pm_runtime_mark_last_busy(cmdq->mbox.dev);
++		pm_runtime_put_autosuspend(cmdq->mbox.dev);
++	}
++	return irq_status == cmdq->irq_mask ? IRQ_NONE : IRQ_HANDLED;
+ }
+ 
+ static int cmdq_runtime_resume(struct device *dev)
+@@ -330,6 +344,7 @@
+ 		return ret;
+ 
+ 	cmdq_gctl_value_toggle(cmdq, true);
++	cmdq->clocks_enabled = true;
+ 	return 0;
+ }
+ 
+@@ -339,6 +354,7 @@
+ 
+ 	cmdq_gctl_value_toggle(cmdq, false);
+ 	clk_bulk_disable(cmdq->pdata->gce_num, cmdq->clocks);
++	cmdq->clocks_enabled = false;
+ 	return 0;
+ }
+ 
+@@ -346,43 +362,73 @@
+ {
+ 	struct cmdq *cmdq = dev_get_drvdata(dev);
+ 	struct cmdq_thread *thread;
+-	int i;
++	unsigned long flags;
++	int i, ret;
+ 	bool task_running = false;
+ 
+-	cmdq->suspended = true;
++	WRITE_ONCE(cmdq->suspended, true);
++	/* Publish the submission gate before inspecting each channel. */
++	smp_mb();
+ 
+ 	for (i = 0; i < cmdq->pdata->thread_nr; i++) {
+ 		thread = &cmdq->thread[i];
+-		if (!list_empty(&thread->task_busy_list)) {
+-			task_running = true;
++		spin_lock_irqsave(&cmdq->mbox.chans[i].lock, flags);
++		task_running = !list_empty(&thread->task_busy_list);
++		spin_unlock_irqrestore(&cmdq->mbox.chans[i].lock, flags);
++		if (task_running)
+ 			break;
+-		}
+-	}
+-
+-	if (task_running)
+-		dev_warn(dev, "exist running task(s) in suspend\n");
+-
+-	return pm_runtime_force_suspend(dev);
++	}
++
++	if (task_running) {
++		WRITE_ONCE(cmdq->suspended, false);
++		return -EBUSY;
++	}
++
++	/* Forced suspend ignores an in-flight handler's runtime-PM reference. */
++	WRITE_ONCE(cmdq->irq_ready, false);
++	synchronize_irq(cmdq->irq);
++	ret = pm_runtime_force_suspend(dev);
++	if (ret) {
++		/* Publish the restored PM state before admitting another handler. */
++		smp_store_release(&cmdq->irq_ready, true);
++		WRITE_ONCE(cmdq->suspended, false);
++	}
++	return ret;
+ }
+ 
+ static int cmdq_resume(struct device *dev)
+ {
+ 	struct cmdq *cmdq = dev_get_drvdata(dev);
+-
+-	WARN_ON(pm_runtime_force_resume(dev));
+-	cmdq->suspended = false;
+-
+-	return 0;
++	int ret;
++
++	ret = pm_runtime_force_resume(dev);
++	if (!ret) {
++		/* Publish the resumed PM state before admitting another handler. */
++		smp_store_release(&cmdq->irq_ready, true);
++		WRITE_ONCE(cmdq->suspended, false);
++	}
++	return ret;
++}
++
++static void cmdq_clock_cleanup(void *data)
++{
++	struct cmdq *cmdq = data;
++
++	/* Runs after mailbox shutdown, runtime-PM disable and IRQ release. */
++	if (cmdq->clocks_enabled)
++		cmdq_runtime_suspend(cmdq->mbox.dev);
++
++	clk_bulk_unprepare(cmdq->pdata->gce_num, cmdq->clocks);
+ }
+ 
+ static void cmdq_remove(struct platform_device *pdev)
+ {
+ 	struct cmdq *cmdq = platform_get_drvdata(pdev);
+ 
+-	if (!IS_ENABLED(CONFIG_PM))
+-		cmdq_runtime_suspend(&pdev->dev);
+-
+-	clk_bulk_unprepare(cmdq->pdata->gce_num, cmdq->clocks);
++	/* Managed mailbox shutdown still needs the clocks and runtime PM. */
++	WRITE_ONCE(cmdq->suspended, true);
++	WRITE_ONCE(cmdq->irq_ready, false);
++	synchronize_irq(cmdq->irq);
+ }
+ 
+ static int cmdq_mbox_send_data(struct mbox_chan *chan, void *data)
+@@ -718,8 +764,9 @@
+ 	if (err)
+ 		return err;
+ 
+-	dma_set_coherent_mask(dev,
+-			      DMA_BIT_MASK(sizeof(u32) * BITS_PER_BYTE + cmdq->pdata->shift));
++	err = dma_set_mask_and_coherent(dev, DMA_BIT_MASK(32 + cmdq->pdata->shift));
++	if (err)
++		return dev_err_probe(dev, err, "unsupported GCE DMA mask\n");
+ 
+ 	cmdq->mbox.dev = dev;
+ 	cmdq->mbox.chans = devm_kcalloc(dev, cmdq->pdata->thread_nr,
+@@ -749,9 +796,16 @@
+ 
+ 	platform_set_drvdata(pdev, cmdq);
+ 
+-	WARN_ON(clk_bulk_prepare(cmdq->pdata->gce_num, cmdq->clocks));
+-
+-	cmdq_init(cmdq);
++	err = clk_bulk_prepare(cmdq->pdata->gce_num, cmdq->clocks);
++	if (err)
++		return err;
++	err = devm_add_action_or_reset(dev, cmdq_clock_cleanup, cmdq);
++	if (err)
++		return err;
++
++	err = cmdq_init(cmdq);
++	if (err)
++		return err;
+ 
+ 	err = devm_request_irq(dev, cmdq->irq, cmdq_irq_handler, IRQF_SHARED,
+ 			       "mtk_cmdq", cmdq);
+@@ -779,6 +833,8 @@
+ 		dev_err(dev, "failed to register mailbox: %d\n", err);
+ 		return err;
+ 	}
++	/* Publish the initialized mailbox channel locks to the IRQ handler. */
++	smp_store_release(&cmdq->irq_ready, true);
+ 
+ 	return 0;
+ }

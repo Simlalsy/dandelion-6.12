@@ -1,0 +1,417 @@
+MTK CMDQ: confirm completion before returning packet storage
+
+Adapted from haretic/android-kernel-mt6765-rabbitr1 61713405a.
+Use ACK 6.12 allocation, preserve the platform list and only report a
+successful poll after callbacks have drained. Requires the tc63 core
+and t77b direct-send correction.
+
+--- a/drivers/mailbox/mtk-cmdq-mailbox.c
++++ b/drivers/mailbox/mtk-cmdq-mailbox.c
+@@ -6,6 +6,7 @@
+ #include <linux/clk.h>
+ #include <linux/clk-provider.h>
+ #include <linux/dma-mapping.h>
++#include <linux/delay.h>
+ #include <linux/errno.h>
+ #include <linux/interrupt.h>
+ #include <linux/io.h>
+@@ -172,18 +173,21 @@
+ 	if (readl_poll_timeout_atomic(thread->base + CMDQ_THR_WARM_RESET,
+ 			warm_reset, !(warm_reset & CMDQ_THR_DO_WARM_RESET),
+ 			0, 10)) {
+-		dev_err(cmdq->mbox.dev, "reset GCE thread 0x%x failed\n",
+-			(u32)(thread->base - cmdq->base));
++		dev_err_ratelimited(cmdq->mbox.dev, "reset GCE thread 0x%x failed\n",
++				    (u32)(thread->base - cmdq->base));
+ 		return -EFAULT;
+ 	}
+ 
+ 	return 0;
+ }
+ 
+-static void cmdq_thread_disable(struct cmdq *cmdq, struct cmdq_thread *thread)
+-{
+-	cmdq_thread_reset(cmdq, thread);
++static int cmdq_thread_disable(struct cmdq *cmdq, struct cmdq_thread *thread)
++{
++	int ret;
++
++	ret = cmdq_thread_reset(cmdq, thread);
+ 	writel(CMDQ_THR_DISABLED, thread->base + CMDQ_THR_ENABLE_TASK);
++	return ret;
+ }
+ 
+ /* notify GCE to re-fetch commands by setting GCE thread PC */
+@@ -223,78 +227,74 @@
+ 
+ 	data.sta = sta;
+ 	data.pkt = task->pkt;
++	list_del(&task->list_entry);
+ 	mbox_chan_received_data(task->thread->chan, &data);
+-
+-	list_del(&task->list_entry);
+-}
+-
+-static void cmdq_task_handle_error(struct cmdq_task *task)
+-{
+-	struct cmdq_thread *thread = task->thread;
+-	struct cmdq_task *next_task;
+-	struct cmdq *cmdq = task->cmdq;
+-
+-	dev_err(cmdq->mbox.dev, "task 0x%p error\n", task);
+-	WARN_ON(cmdq_thread_suspend(cmdq, thread) < 0);
+-	next_task = list_first_entry_or_null(&thread->task_busy_list,
+-			struct cmdq_task, list_entry);
+-	if (next_task)
+-		writel(next_task->pa_base >> cmdq->pdata->shift,
+-		       thread->base + CMDQ_THR_CURR_ADDR);
+-	cmdq_thread_resume(thread);
+ }
+ 
+ static void cmdq_thread_irq_handler(struct cmdq *cmdq,
+ 				    struct cmdq_thread *thread)
+ {
+-	struct cmdq_task *task, *tmp, *curr_task = NULL;
++	struct cmdq_task *task, *tmp, *current_task = NULL, *next = NULL;
+ 	u32 irq_flag, gce_addr;
+-	dma_addr_t curr_pa, task_end_pa;
+-	bool err;
++	dma_addr_t curr_pa, end_pa = 0;
++	bool err, redirect = false;
+ 
+ 	irq_flag = readl(thread->base + CMDQ_THR_IRQ_STATUS);
+ 	writel(~irq_flag, thread->base + CMDQ_THR_IRQ_STATUS);
+-
+-	/*
+-	 * When ISR call this function, another CPU core could run
+-	 * "release task" right before we acquire the spin lock, and thus
+-	 * reset / disable this GCE thread, so we need to check the enable
+-	 * bit of this GCE thread.
+-	 */
+-	if (!(readl(thread->base + CMDQ_THR_ENABLE_TASK) & CMDQ_THR_ENABLED))
++	if (list_empty(&thread->task_busy_list) ||
++	    !(irq_flag & CMDQ_THR_IRQ_EN))
+ 		return;
+ 
+-	if (irq_flag & CMDQ_THR_IRQ_ERROR)
+-		err = true;
+-	else if (irq_flag & CMDQ_THR_IRQ_DONE)
+-		err = false;
+-	else
++	/* Keep the PC and prefetched commands stable while retiring packets. */
++	if (cmdq_thread_suspend(cmdq, thread)) {
++		cmdq_thread_resume(thread);
+ 		return;
+-
++	}
++
++	err = irq_flag & CMDQ_THR_IRQ_ERROR;
+ 	gce_addr = readl(thread->base + CMDQ_THR_CURR_ADDR);
+ 	curr_pa = cmdq_revert_gce_addr(gce_addr, cmdq->pdata);
+-
+-	list_for_each_entry_safe(task, tmp, &thread->task_busy_list,
+-				 list_entry) {
+-		task_end_pa = task->pa_base + task->pkt->cmd_buf_size;
+-		if (curr_pa >= task->pa_base && curr_pa < task_end_pa)
+-			curr_task = task;
+-
+-		if (!curr_task || curr_pa == task_end_pa - CMDQ_INST_SIZE) {
+-			cmdq_task_exec_done(task, 0);
+-			kfree(task);
+-		} else if (err) {
+-			cmdq_task_exec_done(task, -ENOEXEC);
+-			cmdq_task_handle_error(curr_task);
+-			kfree(task);
++	list_for_each_entry(task, &thread->task_busy_list, list_entry) {
++		end_pa = task->pa_base + task->pkt->cmd_buf_size;
++		if (curr_pa >= task->pa_base && curr_pa < end_pa) {
++			current_task = task;
++			if (err || curr_pa == end_pa - CMDQ_INST_SIZE) {
++				redirect = true;
++				if (!list_is_last(&task->list_entry, &thread->task_busy_list))
++					next = list_next_entry(task, list_entry);
++			} else {
++				next = task;
++			}
++			break;
+ 		}
+-
+-		if (curr_task)
++	}
++
++	/* An unknown PC is not evidence that every queued packet completed. */
++	if (!current_task && curr_pa != end_pa) {
++		dev_err(cmdq->mbox.dev, "GCE completion outside command buffers\n");
++		cmdq_thread_resume(thread);
++		return;
++	}
++
++	if (!next) {
++		/* Last completion may immediately free memory and drop the power ref. */
++		if (cmdq_thread_disable(cmdq, thread))
++			return;
++	} else {
++		if (redirect) {
++			gce_addr = cmdq_convert_gce_addr(next->pa_base, cmdq->pdata);
++			writel(gce_addr, thread->base + CMDQ_THR_CURR_ADDR);
++		}
++		cmdq_thread_resume(thread);
++	}
++
++	list_for_each_entry_safe(task, tmp, &thread->task_busy_list, list_entry) {
++		if (task == next)
+ 			break;
+-	}
+-
+-	if (list_empty(&thread->task_busy_list))
+-		cmdq_thread_disable(cmdq, thread);
++		cmdq_task_exec_done(task, err && (!current_task || task == current_task) ?
++				   -ENOEXEC : 0);
++		kfree(task);
++	}
+ }
+ 
+ static irqreturn_t cmdq_irq_handler(int irq, void *dev)
+@@ -393,9 +393,27 @@
+ 	struct cmdq_task *task;
+ 	u32 gce_addr;
+ 	dma_addr_t curr_pa, end_pa;
+-
+-	/* Client should not flush new tasks if suspended. */
+-	WARN_ON(cmdq->suspended);
++	int ret;
++
++	if (READ_ONCE(cmdq->suspended))
++		return -EHOSTDOWN;
++	if (!pkt || !pkt->va_base || !pkt->cmd_buf_size ||
++	    pkt->cmd_buf_size > pkt->buf_size ||
++	    !IS_ALIGNED(pkt->cmd_buf_size, CMDQ_INST_SIZE) ||
++	    !IS_ALIGNED(pkt->pa_base, CMDQ_INST_SIZE) ||
++	    pkt->pa_base + pkt->cmd_buf_size < pkt->pa_base ||
++	    cmdq_revert_gce_addr(cmdq_convert_gce_addr(pkt->pa_base, cmdq->pdata),
++				cmdq->pdata) != pkt->pa_base ||
++	    cmdq_revert_gce_addr(cmdq_convert_gce_addr(pkt->pa_base + pkt->cmd_buf_size,
++						    cmdq->pdata), cmdq->pdata) !=
++						    pkt->pa_base + pkt->cmd_buf_size)
++		return -EINVAL;
++
++	list_for_each_entry(task, &thread->task_busy_list, list_entry) {
++		if (pkt->pa_base < task->pa_base + task->pkt->cmd_buf_size &&
++		    task->pa_base < pkt->pa_base + pkt->cmd_buf_size)
++			return -EBUSY;
++	}
+ 
+ 	task = kzalloc(sizeof(*task), GFP_ATOMIC);
+ 	if (!task)
+@@ -414,7 +432,9 @@
+ 		 * set CMDQ_THR_ENABLED to CMDQ_THR_ENABLE_TASK will enable
+ 		 * thread and make it running.
+ 		 */
+-		WARN_ON(cmdq_thread_reset(cmdq, thread) < 0);
++		ret = cmdq_thread_reset(cmdq, thread);
++		if (ret)
++			goto free_task;
+ 
+ 		gce_addr = cmdq_convert_gce_addr(task->pa_base, cmdq->pdata);
+ 		writel(gce_addr, thread->base + CMDQ_THR_CURR_ADDR);
+@@ -425,7 +445,11 @@
+ 		writel(CMDQ_THR_IRQ_EN, thread->base + CMDQ_THR_IRQ_ENABLE);
+ 		writel(CMDQ_THR_ENABLED, thread->base + CMDQ_THR_ENABLE_TASK);
+ 	} else {
+-		WARN_ON(cmdq_thread_suspend(cmdq, thread) < 0);
++		ret = cmdq_thread_suspend(cmdq, thread);
++		if (ret) {
++			cmdq_thread_resume(thread);
++			goto free_task;
++		}
+ 		gce_addr = readl(thread->base + CMDQ_THR_CURR_ADDR);
+ 		curr_pa = cmdq_revert_gce_addr(gce_addr, cmdq->pdata);
+ 		gce_addr = readl(thread->base + CMDQ_THR_END_ADDR);
+@@ -447,6 +471,10 @@
+ 	list_move_tail(&task->list_entry, &thread->task_busy_list);
+ 
+ 	return 0;
++
++free_task:
++	kfree(task);
++	return ret;
+ }
+ 
+ int cmdq_mbox_send(struct mbox_chan *chan, struct cmdq_pkt *pkt)
+@@ -469,107 +497,116 @@
+ 	return 0;
+ }
+ 
+-static void cmdq_mbox_shutdown(struct mbox_chan *chan)
+-{
+-	struct cmdq_thread *thread = (struct cmdq_thread *)chan->con_priv;
++void cmdq_mbox_stop(struct mbox_chan *chan)
++{
++	struct cmdq_thread *thread = chan->con_priv;
+ 	struct cmdq *cmdq = dev_get_drvdata(chan->mbox->dev);
+ 	struct cmdq_task *task, *tmp;
+ 	unsigned long flags;
+-
+-	WARN_ON(pm_runtime_get_sync(cmdq->mbox.dev) < 0);
+-
+-	spin_lock_irqsave(&thread->chan->lock, flags);
+-	if (list_empty(&thread->task_busy_list))
+-		goto done;
+-
+-	WARN_ON(cmdq_thread_suspend(cmdq, thread) < 0);
+-
+-	/* make sure executed tasks have success callback */
+-	cmdq_thread_irq_handler(cmdq, thread);
+-	if (list_empty(&thread->task_busy_list))
+-		goto done;
+-
+-	list_for_each_entry_safe(task, tmp, &thread->task_busy_list,
+-				 list_entry) {
+-		cmdq_task_exec_done(task, -ECONNABORTED);
+-		kfree(task);
+-	}
+-
+-	cmdq_thread_disable(cmdq, thread);
+-
+-done:
+-	/*
+-	 * The thread->task_busy_list empty means thread already disable. The
+-	 * cmdq_mbox_send_data() always reset thread which clear disable and
+-	 * suspend statue when first pkt send to channel, so there is no need
+-	 * to do any operation here, only unlock and leave.
+-	 */
+-	spin_unlock_irqrestore(&thread->chan->lock, flags);
+-
+-	pm_runtime_mark_last_busy(cmdq->mbox.dev);
+-	pm_runtime_put_autosuspend(cmdq->mbox.dev);
+-}
+-
+-void cmdq_mbox_stop(struct mbox_chan *chan)
+-{
+-	cmdq_mbox_shutdown(chan);
++	int ret;
++
++	/* The caller must serialize producers against cancellation/release. */
++	for (;;) {
++		spin_lock_irqsave(&chan->lock, flags);
++		if (list_empty(&thread->task_busy_list)) {
++			spin_unlock_irqrestore(&chan->lock, flags);
++			return;
++		}
++		spin_unlock_irqrestore(&chan->lock, flags);
++
++		ret = pm_runtime_resume_and_get(cmdq->mbox.dev);
++		if (ret >= 0) {
++			spin_lock_irqsave(&chan->lock, flags);
++			ret = list_empty(&thread->task_busy_list) ? 0 :
++				cmdq_thread_disable(cmdq, thread);
++			if (!ret) {
++				list_for_each_entry_safe(task, tmp, &thread->task_busy_list,
++							 list_entry) {
++					cmdq_task_exec_done(task, -ECONNABORTED);
++					kfree(task);
++				}
++			}
++			spin_unlock_irqrestore(&chan->lock, flags);
++			pm_runtime_mark_last_busy(cmdq->mbox.dev);
++			pm_runtime_put_autosuspend(cmdq->mbox.dev);
++			if (!ret)
++				return;
++		}
++
++		/* Never give live DMA buffers back merely because a reset timed out. */
++		dev_err_ratelimited(cmdq->mbox.dev,
++				    "GCE stop failed (%d); retaining active buffers\n", ret);
++		msleep(20);
++	}
+ }
+ EXPORT_SYMBOL_GPL(cmdq_mbox_stop);
+ 
++static void cmdq_mbox_shutdown(struct mbox_chan *chan)
++{
++	cmdq_mbox_stop(chan);
++}
++
+ static int cmdq_mbox_flush(struct mbox_chan *chan, unsigned long timeout)
+ {
+ 	struct cmdq_thread *thread = (struct cmdq_thread *)chan->con_priv;
+-	struct cmdq_cb_data data;
+ 	struct cmdq *cmdq = dev_get_drvdata(chan->mbox->dev);
+ 	struct cmdq_task *task, *tmp;
+ 	unsigned long flags;
+ 	u32 enable;
+ 	int ret;
+ 
+-	ret = pm_runtime_get_sync(cmdq->mbox.dev);
++	ret = pm_runtime_resume_and_get(cmdq->mbox.dev);
+ 	if (ret < 0)
+ 		return ret;
++	ret = 0;
+ 
+ 	spin_lock_irqsave(&thread->chan->lock, flags);
+ 	if (list_empty(&thread->task_busy_list))
+ 		goto out;
+ 
+-	WARN_ON(cmdq_thread_suspend(cmdq, thread) < 0);
++	ret = cmdq_thread_suspend(cmdq, thread);
++	if (ret) {
++		cmdq_thread_resume(thread);
++		goto out;
++	}
+ 	if (!cmdq_thread_is_in_wfe(thread))
+ 		goto wait;
+ 
++	/* Callbacks may immediately unmap or reuse their command buffers. */
++	ret = cmdq_thread_disable(cmdq, thread);
++	if (ret)
++		goto out;
++
+ 	list_for_each_entry_safe(task, tmp, &thread->task_busy_list,
+ 				 list_entry) {
+-		data.sta = -ECONNABORTED;
+-		data.pkt = task->pkt;
+-		mbox_chan_received_data(task->thread->chan, &data);
+-		list_del(&task->list_entry);
++		cmdq_task_exec_done(task, -ECONNABORTED);
+ 		kfree(task);
+ 	}
+-
+-	cmdq_thread_resume(thread);
+-	cmdq_thread_disable(cmdq, thread);
+ 
+ out:
+ 	spin_unlock_irqrestore(&thread->chan->lock, flags);
++out_pm:
+ 	pm_runtime_mark_last_busy(cmdq->mbox.dev);
+ 	pm_runtime_put_autosuspend(cmdq->mbox.dev);
+ 
+-	return 0;
++	return ret;
+ 
+ wait:
+ 	cmdq_thread_resume(thread);
+ 	spin_unlock_irqrestore(&thread->chan->lock, flags);
+-	if (readl_poll_timeout_atomic(thread->base + CMDQ_THR_ENABLE_TASK,
+-				      enable, enable == 0, 1, timeout)) {
++	ret = readl_poll_timeout_atomic(thread->base + CMDQ_THR_ENABLE_TASK,
++					enable, enable == 0, 1,
++					(u64)timeout * USEC_PER_MSEC);
++	if (!ret) {
++		spin_lock_irqsave(&chan->lock, flags);
++		if (!list_empty(&thread->task_busy_list))
++			ret = -EAGAIN;
++		spin_unlock_irqrestore(&chan->lock, flags);
++	} else {
+ 		dev_err(cmdq->mbox.dev, "Fail to wait GCE thread 0x%x done\n",
+ 			(u32)(thread->base - cmdq->base));
+-
+-		return -EFAULT;
+-	}
+-	pm_runtime_mark_last_busy(cmdq->mbox.dev);
+-	pm_runtime_put_autosuspend(cmdq->mbox.dev);
+-	return 0;
++	}
++	goto out_pm;
+ }
+ 
+ static const struct mbox_chan_ops cmdq_mbox_chan_ops = {

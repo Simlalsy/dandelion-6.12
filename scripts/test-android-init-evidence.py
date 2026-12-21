@@ -73,6 +73,19 @@ class Evidence(unittest.TestCase):
         self.assertTrue(result['version_mismatch_during_init_user0'])
         self.assertNotRegex(json.dumps(result), r'private|secret|91234|92341|12345|/|iS01')
 
+    def test_expected_build(self):
+        other = GOOD.replace(b'#79', b'#80')
+        self.assertEqual(cli(GOOD, '--expect-build', '79'), cli(GOOD))
+        self.assertEqual(cli(GOOD + other, '--expect-build', '80'), cli(other))
+        rejected = {'evidence': 'insufficient', 'reason': 'build_mismatch',
+                    'expected_build': 80, 'observed_build': 79}
+        self.assertEqual(analyze(GOOD, expected_build=80), rejected)
+        self.assertEqual(cli(other + GOOD, '--expect-build', '80'), (1, rejected))
+        self.assertEqual(cli(GOOD + log(ROWS[:1]), '--expect-build', '79')[1]['reason'], 'missing_build')
+        for value in ('0', '-1', '1000000', 'secret'):
+            self.assertEqual(cli(GOOD, '--expect-build', value),
+                             (1, {'evidence': 'insufficient', 'reason': 'invalid_input'}))
+
     def test_latest_only(self):
         old = log(ROWS[:-3] + [action(b'boot'), b'BUG: stale'] + ROWS[-3:])
         self.assertEqual(analyze(old + GOOD), analyze(GOOD))
@@ -195,6 +208,9 @@ class Evidence(unittest.TestCase):
         struct.pack_into('<4sII', image, 0x90000, b'DBGC', 10, len(GOOD))
         image[0x9000c:0x9000c + len(GOOD)] = GOOD[-10:] + GOOD[:-10]
         self.assertEqual(cli(bytes(image), '--expdb'), cli(GOOD))
+        for build in ('79', '80'):
+            self.assertEqual(cli(bytes(image), '--expdb', '--expect-build', build),
+                             cli(GOOD, '--expect-build', build))
         for data, args in ((image, ()), (image, ('--exp',)), (image[:-1], ('--expdb',)),
                            (GOOD, ('--expdb',)), (GOOD, ('--secret',))):
             rc, result = cli(bytes(data), *args)

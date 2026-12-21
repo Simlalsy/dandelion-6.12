@@ -3,7 +3,9 @@
 import argparse
 from collections import Counter
 import json
+from pathlib import Path
 import re
+import runpy
 import sys
 
 
@@ -144,6 +146,17 @@ def parse(lines):
     return result
 
 
+def parse_console(stream, expected_build):
+    if expected_build is None:
+        return parse(stream)
+    active_boot = runpy.run_path(str(Path(__file__).with_name('android-init-evidence.py')))['active_boot']
+    boot = active_boot(stream.read(0x40001), expected_build=expected_build)
+    if isinstance(boot, dict):
+        return {'status': 'invalid', **{k: v for k, v in boot.items() if k != 'evidence'}}
+    lines, _ = boot
+    return parse(line + b'\n' for line in lines)
+
+
 class Parser(argparse.ArgumentParser):
     def error(self, message):
         print(json.dumps(invalid('arguments')))
@@ -155,13 +168,17 @@ def main():
     parser.add_argument('console', help='saved console or - for stdin')
     parser.add_argument('--strict', action='store_true', help='require per-slot evidence')
     parser.add_argument('--require-vfs', action='store_true', help='require paired slots and shared VFS counters')
+    parser.add_argument('--expect-build', type=int, metavar='N',
+                        help='require a full timestamped console with kernel build #N in the last boot')
     args = parser.parse_args()
+    if args.expect_build is not None and not 1 <= args.expect_build <= 999999:
+        parser.error('invalid build number')
     try:
         if args.console == '-':
-            result = parse(sys.stdin.buffer)
+            result = parse_console(sys.stdin.buffer, args.expect_build)
         else:
             with open(args.console, 'rb') as console:
-                result = parse(console)
+                result = parse_console(console, args.expect_build)
     except (OSError, ValueError):
         result = invalid('input')
     print(json.dumps(result, sort_keys=True))

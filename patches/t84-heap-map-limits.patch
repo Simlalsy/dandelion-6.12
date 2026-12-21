@@ -1,0 +1,83 @@
+dma-buf: respect importer mapping limits in system heap attachment copies
+
+A direct-mapped device using forced SWIOTLB can map at most one segment
+per call, smaller than the system heap 1 MiB order. Keep ownership and
+recycling on the original table; split only the per-device duplicate.
+No change to rejection of uncached buffers that would require bouncing.
+
+--- a/drivers/dma-buf/heaps/system_heap.c
++++ b/drivers/dma-buf/heaps/system_heap.c
+@@ -19,6 +19,7 @@
+ #include <linux/iommu.h>
+ #include <linux/mm.h>
+ #include <linux/module.h>
++#include <linux/overflow.h>
+ #include <linux/printk.h>
+ #include <linux/scatterlist.h>
+ #include <linux/slab.h>
+@@ -101,17 +102,30 @@
+ 	return false;
+ }
+ 
+-static struct sg_table *dup_sg_table(struct sg_table *table)
++static struct sg_table *dup_sg_table(struct sg_table *table, struct device *dev)
+ {
+ 	struct sg_table *new_table;
+-	int ret, i;
+ 	struct scatterlist *sg, *new_sg;
++	size_t limit = round_down(dma_max_mapping_size(dev), PAGE_SIZE);
++	unsigned int i, nents = 0;
++	int ret;
++
++	if (!limit)
++		return ERR_PTR(-E2BIG);
++
++	/* Split only the attachment: the exporter still owns whole compound pages. */
++	for_each_sgtable_sg(table, sg, i) {
++		unsigned int pieces = 1 + (sg->length - 1) / limit;
++
++		if (check_add_overflow(nents, pieces, &nents))
++			return ERR_PTR(-EOVERFLOW);
++	}
+ 
+ 	new_table = kzalloc(sizeof(*new_table), GFP_KERNEL);
+ 	if (!new_table)
+ 		return ERR_PTR(-ENOMEM);
+ 
+-	ret = sg_alloc_table(new_table, table->orig_nents, GFP_KERNEL);
++	ret = sg_alloc_table(new_table, nents, GFP_KERNEL);
+ 	if (ret) {
+ 		kfree(new_table);
+ 		return ERR_PTR(-ENOMEM);
+@@ -119,8 +133,16 @@
+ 
+ 	new_sg = new_table->sgl;
+ 	for_each_sgtable_sg(table, sg, i) {
+-		sg_set_page(new_sg, sg_page(sg), sg->length, sg->offset);
+-		new_sg = sg_next(new_sg);
++		size_t off = 0;
++
++		while (off < sg->length) {
++			size_t len = min_t(size_t, limit, sg->length - off);
++
++			sg_set_page(new_sg, nth_page(sg_page(sg), off >> PAGE_SHIFT),
++				    len, sg->offset);
++			new_sg = sg_next(new_sg);
++			off += len;
++		}
+ 	}
+ 
+ 	return new_table;
+@@ -137,10 +159,10 @@
+ 	if (!a)
+ 		return -ENOMEM;
+ 
+-	table = dup_sg_table(&buffer->sg_table);
++	table = dup_sg_table(&buffer->sg_table, attachment->dev);
+ 	if (IS_ERR(table)) {
+ 		kfree(a);
+-		return -ENOMEM;
++		return PTR_ERR(table);
+ 	}
+ 
+ 	a->table = table;

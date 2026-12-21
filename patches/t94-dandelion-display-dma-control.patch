@@ -1,0 +1,25 @@
+--- a/arch/arm64/boot/dts/mediatek/dandelion.dts
++++ b/arch/arm64/boot/dts/mediatek/dandelion.dts
+@@ -91,6 +91,22 @@
+ &uart0 {
+ 	status = "okay";
+ };
++
++&ovl0 {
++	status = "disabled";
++};
++
++&ovl_2l0 {
++	status = "disabled";
++};
++
++&rdma0 {
++	status = "disabled";
++};
++
++&wdma0 {
++	status = "disabled";
++};
+ 
+ /*
+  * mt6765.dtsi already names this node "reset-controller" and mtk_wdt really

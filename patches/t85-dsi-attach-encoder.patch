@@ -1,0 +1,18 @@
+DRM/mediatek: explicitly associate the DSI bridge connector on ACK 6.12
+
+Unlike the newer reference bridge helper, ACK 6.12 initializes a
+DRM-managed connector without setting its possible_encoders mask.
+
+--- a/drivers/gpu/drm/mediatek/mtk_dsi.c
++++ b/drivers/gpu/drm/mediatek/mtk_dsi.c
+@@ -1385,6 +1385,10 @@
+ 		goto err_cleanup_encoder;
+ 	}
+ 
++	ret = drm_connector_attach_encoder(dsi->connector, &dsi->encoder);
++	if (ret)
++		goto err_cleanup_encoder;
++
+ 	return 0;
+ 
+ err_cleanup_encoder:

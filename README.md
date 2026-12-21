@@ -13,10 +13,10 @@
 ### Latest progress
 
 > [!IMPORTANT]
-> **T92 · Linux 6.12 `#88` reached `post-fs-data` on the Redmi 9A. Android 13 still stopped at `init_user0` (exit 25).**<br>
-> All 22 loader outcomes matched T91 `#87`. The new counters confirm activity on the TEE file-service channel, not a successful Android boot. No home screen or boot animation yet. This is **not a daily-driver ROM**.
+> **Latest hardware result: T94 · Linux 6.12.97 `#90` reached `post-fs-data` on the Redmi 9A. Android 13 stopped at `init_user0` (exit 25).**<br>
+> **Latest offline result: T96 `#92` registered a one-frame framebuffer in QEMU.** Physical display output, touch and a 6.12 Android home screen remain unverified. This is **not a daily-driver ROM**.
 
-| Area | Hardware evidence · T92, 2026-12-21 |
+| Area | Hardware evidence · T94, 2026-12-21 |
 |---|---|
 | Storage | The probe mounted five read-only `dm-linear` devices and verified eight partition aliases. Android mounted seven ext4 partitions read-write and F2FS `/data` as file-encrypted. |
 | Android init | The diagnostic PID 1 ran real second-stage init in a child namespace with SELinux enforcing. Both mount phases and `perform_apex_config` succeeded. |
@@ -28,10 +28,12 @@
 
 **T92 · shared file-service activity.** The [VFS probe](patches/t92-teei-vfs-checkpoints.patch) recorded 23 checkpoints: **66 notifications, 66 reads, 66 writes and 0 interrupted reply waits** across the batch. The three activity counters each rose by 16 in window 11, by 10 in window 22 and by 2 in each remaining window. The longest request shifted from slot 15 (167 ms) in T91 to slot 11 (166 ms) in T92. Other clients can share this channel. The counts rule out complete inactivity, not a failed file lookup. They identify neither a file nor the caller. The probe records no payloads, filenames or identifiers.
 
-**Offline controls.** The 11 synthetic boot cases, 32/64-bit TEEI echo, Binder and temporary F2FS interoperability tests run independently of the phone's secure firmware.
+**Hardware controls.** The original 4.19.127 kernel booted the same Android 13 installation to a user-confirmed interactive desktop. The T93 attempt left the T92 `#88` console, so execution of `#89` is unconfirmed. T94 disabled four display DMA consumers. Its full kernel banner and all 1,679 trace entries matched `#90`. The trace alone also matched `#89`; that is why the [verifier](scripts/decode-bringup-ladder.py) checks both. The T94 display domain powered on and unused clock/domain cleanup was skipped. Neither event proves that scanout survived.
+
+**T96 · offline only.** The [LK handoff](patches/t96-dandelion-lkfb.patch) checks the packed Xinli tag, the dedicated `no-map` range and the kernel memory map. It exposes only 4,710,400 bytes (720 × 1600, stride 2944), not the entire reservation. In [31 QEMU cases](scripts/qemu-lkfb.py), two rate tags passed and 29 controls produced no `fb0`. Host readback checked all pixels, row padding and the untouched tail. After replacing `/dev`, the guest received a replayed `graphics` add event for `29:0`; it did not run Android `ueventd`. [F2FS tests](scripts/qemu-fscrypt.py) passed 27 synthetic boots and 12 checked copies. This does not establish the cause of the real `vold` error.
 
 > [!WARNING]
-> Real init mounts partitions read-write. T91 recorded an `fsck.f2fs` superblock update; its absence from the T92 log does not mean userdata was untouched. Each authorized test used one reboot command and a manual return to recovery. T92 remains installed as a diagnostic boot; recovery, vbmeta and the first 4 MiB of super matched the pre-test hashes. A boot backup cannot restore user data. **This is not a flashing guide.**
+> Real init mounts partitions read-write. T94 logged an `fsck.f2fs` superblock update. The last verified return to recovery retained T94 diagnostic boot; recovery, vbmeta and the first 4 MiB of super matched their pre-test hashes. A boot backup cannot restore user data. **This is not a flashing guide.**
 
 ### Scope and boundaries
 
@@ -65,8 +67,11 @@ This project advances step by step from a booting kernel toward a real Android u
 | **T64–T66 · `#75`–`#78`** | Offline progress: typed kernel TEE client sessions and loader error accounting; synthetic F2FS quota controls; PSI and Android 13-compatible cgroups under diskless QEMU. | [T64/T64b](docs/57-teei-kernel-client-and-loader.md) · [T65](docs/58-f2fs-quota-qemu.md) · [T66](docs/59-pressure-cgroups-qemu.md) |
 | **T67 · `#79`** | Fixes the internal offset for an empty end reference; hardware client initialization errors no longer recur. `/data` mounting and initial Android steps coexist with partial TEE loading and failed user-storage initialization. | [T67 hardware](docs/60-t67-teei-empty-memref-hardware.md) |
 | **T68–T76** | Per-request loading stages and error source; signature support, software fallback and checked DM mounts. | [Stages](patches/t68-teei-load-stages.patch) · [Source](patches/t75-teei-load-source.patch) · [Mount tests](scripts/qemu-dm-linear.py) |
+| **T77–T86 / T90** | Offline CMDQ, I²C, DSI, DMA heaps, DRM and BTF experiments. VKMS is for QEMU only. | [CMDQ](scripts/test-cmdq-power.py) · [DMA](scripts/qemu-gem-dma.py) · [VKMS](scripts/qemu-vkms.py) · [BTF](scripts/test-btf-image.py) |
 | **T89–T91 · `#87`** | Shared-memory offset and bounds checks. T91 still stopped at `post-fs-data`. | [Offset](patches/t89-teei-shm-offset.patch) · [Bounds](patches/t91-teei-shm-guards.patch) · [Init evidence](scripts/android-init-evidence.py) |
 | **T92 · `#88`** | On hardware, the shared VFS channel was active. All 22 loader outcomes matched T91. | [VFS checkpoints](patches/t92-teei-vfs-checkpoints.patch) · [Loader evidence](scripts/teei-load-evidence.py) |
+| **T93–T94 · `#89`–`#90`** | Only `#90` confirmed on hardware. User storage still failed after the display DMA change. | [DMA control](patches/t94-dandelion-display-dma-control.patch) · [Binder](scripts/qemu-binder.py) · [PID 1](scripts/qemu-init-handoff.py) |
+| **T95–T96 · `#91`–`#92`** | Synthetic panel bus and firmware framebuffer tested separately. Native DSI, panel and bias nodes remain disabled. | [Xinli panel](kernel/panel-xinli-nt36525b.c) · [Board](scripts/build-display-dtb.py) · [Frame evidence](scripts/lkfb-evidence.py) |
 
 ### Reproduce the checks offline
 
@@ -77,15 +82,22 @@ python3 -IB scripts/test-android-init-evidence.py
 python3 -IB scripts/test-teei-load-evidence.py
 python3 -IB scripts/test-t57-fixture.py
 python3 -IB scripts/test-boot-verifiers.py
+python3 -IB scripts/test-bringup-ladder.py
+python3 -IB scripts/test-lk-framebuffer.py
+python3 -IB scripts/test-lkfb-evidence.py
 ```
 
 For the kernel delta, start with the **T67 TEEI 300 port**, not pristine ACK. Apply the T68, T69, T73, T75, T89, T91 and T92 patches in that order, with the [T71](patches/t71-fs-verity-signatures.config) and [T74](patches/t74-fscrypt-inline.config) configuration fragments. The seven patches were reverse-applied and reapplied on a temporary copy: all 11 affected files matched the T92 build tree. For locally held consoles, `teei-load-evidence.py --strict` requires per-request results; add `--require-vfs` for T92. A passing parser validates the evidence, not Android startup.
+
+**T96 display path.** On a disposable T92 tree apply `tc62`, `tc63`, `t77b`, `t78`, `t80`, `t81`, `t84`, `t85`, `t86`, `t95-xinli-lk-match`, `t96-dandelion-lkfb` from [patches](patches), in order. All 36 affected files matched after reversing and reapplying the series. Build the **separate** embedded DTB with `python3 -IB scripts/build-display-dtb.py --xinli "$T92" out/t63-teei-dandelion.dtb out/t95-xinli-disabled.dtb` from an unmodified T92 tree and its T63 DTB. This applies T94 then T95, not the T79 bias experiment. Generate only `drivers/misc/bringup_fdt_blob.h` using `c_array()` from [the T47 installer](scripts/install-t47-fdt-override.py); rerunning the installer would overwrite the patched C file.
+
+Use the `tc63`, `t77`, `t82` config fragments, then set `FB_SIMPLE=y`, `FB_DEVICE=y`, `FRAMEBUFFER_CONSOLE=n`, `DRM_FBDEV_EMULATION=n`, `DRM_SIMPLEDRM=n`. Neither T83 nor T90 is required. With a trusted ARM64 build, exported UAPI headers, Clang/LLD, DTC tools and `qemu-system-aarch64`, run `python3 -IB scripts/qemu-lkfb.py --tree "$T96"`. The guest substitutes a synthetic embedded tree, not the phone's board. Kernel builds and generated DTBs are local inputs, not downloads.
 
 ### Verified capabilities
 
 | Layer | Observed on hardware or in reproducible tests | Still unproven |
 |---|---|---|
-| Kernel and drivers | `#88` boots on the real device; platform clocks, power domains, storage, and TEEI enter the boot chain. | All vendor drivers running reliably long-term; complete peripherals. |
+| Kernel and drivers | `#90` reached Android init on the device; platform clocks, power domains, storage, and TEEI enter the boot chain. | All vendor drivers running reliably long-term; complete peripherals. |
 | Storage | Real eMMC HS200; GUID partitions; five read-only DM mappings for super; seven ext4 read-write mounts and fsck; F2FS `/data` mounted. | Unlocked user data or a usable user volume; original encryption and data integrity. |
 | SELinux and init | Real policy accepted and enforcing; actual init second stage, vendor self-tests, numerous service start requests, bootstrap/linkerconfig. | Every service healthy and resident; full Android `boot completed`. |
 | TEE and keys | TEEI firmware startup completes; the Keymaster 4.0 Beanpod dependency on TEE is identified; offline client and loader improvements pass regression. | All 22 load requests succeeding; working Keystore/Keymaster; usable CE keys. |
@@ -110,7 +122,7 @@ dandelion-6.12/
 
 | I want to understand… | Start here |
 |---|---|
-| **Latest hardware status** | [T92 hardware and T91 comparison](#latest-progress) · [Reproduce the checks](#reproduce-the-checks-offline) |
+| **Latest hardware status** | [T94 hardware vs. T96 offline](#latest-progress) · [Reproduce the checks](#reproduce-the-checks-offline) |
 | **How TEE relates to Keymaster** | [Keymaster Beanpod's dependency on Microtrust TEE](docs/51-keymaster-beanpod-microtrust-tee-gap.md) · [T63 TEEI hardware report](docs/56-teei-t63-hardware.md) |
 | **How real Android init got here** | [T61p vendor services and daemons](docs/41-real-init-vendor-services-and-android-daemons.md) · [T61t seven mounts](docs/45-real-init-seven-partition-mounts-and-vold-signal6.md) · [T61z five read-only DM mappings](docs/50-five-active-readonly-dm-maps-and-keymaster-gap.md) |
 | **Offline tests and driver methods** | [T64/T64b TEE kernel client and loader](docs/57-teei-kernel-client-and-loader.md) · [T65 F2FS quota QEMU controls](docs/58-f2fs-quota-qemu.md) · [T66 PSI and legacy cgroups](docs/59-pressure-cgroups-qemu.md) |
@@ -126,10 +138,10 @@ Editorial rule: record raw observations before conclusions, and preserve correct
 ### 最新进展
 
 > [!IMPORTANT]
-> **Redmi 9A 实测：T92 · Linux 6.12 `#88` 到达 `post-fs-data`，Android 13 仍因 `init_user0` 退出 25 而停止。**<br>
-> 22 项加载结果与 T91 `#87` 逐项一致。新增计数证明 TEE 文件服务通道有活动，不代表 Android 启动成功。尚未看到桌面或开机动画，**不是可日用的 ROM**。
+> **最新实机结果：Redmi 9A 的 T94 · Linux 6.12.97 `#90` 到达 `post-fs-data`，Android 13 仍因 `init_user0` 退出 25 而停止。**<br>
+> **最新离线结果：T96 `#92` 已在 QEMU 注册单帧缓冲。** 尚未验证实体屏幕输出、触控或 6.12 下的 Android 桌面，**不是可日用的 ROM**。
 
-| 领域 | 真机证据 · T92，2026-12-21 |
+| 领域 | 真机证据 · T94，2026-12-21 |
 |---|---|
 | 存储 | 探针挂载了 5 个只读 `dm-linear` 设备，核验了 8 个分区别名。Android 以读写方式挂载 7 个 ext4 分区，挂载 F2FS `/data` 并识别出文件加密。 |
 | Android init | 诊断 PID 1 在子命名空间运行真实的第二阶段 init，SELinux 处于 enforcing。早、晚两轮挂载和 `perform_apex_config` 均成功。 |
@@ -141,10 +153,12 @@ Editorial rule: record raw observations before conclusions, and preserve correct
 
 **T92 · 共享文件服务通道。** [VFS 探针](patches/t92-teei-vfs-checkpoints.patch) 记录了 23 个检查点，整批共 **66 次通知、66 次读、66 次写，等待回复时被中断 0 次**。前三个计数在第 11 个窗口各增加 16 次，第 22 个窗口各增加 10 次，其余每个窗口各增加 2 次。耗时最长的请求从 T91 的第 15 项（167 毫秒）变为 T92 的第 11 项（166 毫秒）。其他客户端也能使用这个通道。计数排除了全程没有活动的情况，但不能证明文件查找成功，也不能确定具体文件或调用者。探针不记录载荷、文件名或标识符。
 
-**离线对照。** 11 组模拟启动、32/64 位 TEEI 回声、Binder 和临时 F2FS 互读测试独立于实机安全固件运行。
+**实机对照。** 同一套 Android 13 使用原 4.19.127 内核时，用户确认能进入桌面并操作。T93 测试留下的是 T92 `#88` 的旧控制台，不能确认 `#89` 执行过。T94 禁用了四个显示 DMA 消费者，完整内核版本横幅和 1,679 个跟踪项全部与 `#90` 匹配。单看跟踪项也能匹配 `#89`，因此[核验工具](scripts/decode-bringup-ladder.py)会同时比对两者。T94 的显示电源域完成上电，内核跳过闲置时钟和电源域清理；两者都不能证明画面持续输出。
+
+**T96 · 仅离线。** [LK 交接补丁](patches/t96-dandelion-lkfb.patch)核对 Xinli 打包标签、独占的 `no-map` 预留区和内核内存映射，仅开放 4,710,400 字节（720 × 1600，行距 2944），不开放整块预留区。[31 组 QEMU 测试](scripts/qemu-lkfb.py)中，两档刷新率标签通过，29 组对照均未生成 `fb0`。主机回读核对了全部像素、每行填充和未改动的尾部。替换 `/dev` 后，访客收到了重放的 `graphics` 设备 `29:0` 添加事件，但没有运行 Android `ueventd`。[F2FS 测试](scripts/qemu-fscrypt.py)的 27 次合成启动和 12 份检查副本均通过，不能据此确定实机 `vold` 报错的根因。
 
 > [!WARNING]
-> 真实 init 以读写方式挂载分区。T91 记录了 `fsck.f2fs` 更新超级块，T92 日志未出现该记录，不代表 userdata 未被写入。每轮授权测试各发出一次重启命令，并手动回到 Recovery。当前保留 T92 诊断 boot，recovery、vbmeta 和 super 前 4 MiB 的摘要与测试前一致。boot 备份不能还原用户数据。**这里不提供刷机教程。**
+> 真实 init 以读写方式挂载分区。T94 记录了 `fsck.f2fs` 更新超级块。最后一次回到 Recovery 核验时保留 T94 诊断 boot，recovery、vbmeta 和 super 前 4 MiB 的摘要与测试前一致。boot 备份不能还原用户数据。**这里不提供刷机教程。**
 
 ### 当前边界
 
@@ -178,8 +192,11 @@ Editorial rule: record raw observations before conclusions, and preserve correct
 | **T64–T66 · `#75`–`#78`** | 离线推进：内核 TEE 客户端改为类型化会话、加载器错误计数；合成 F2FS 配额对照；无盘 QEMU 的 PSI 与 Android 13 兼容控制器验证。 | [T64/T64b](docs/57-teei-kernel-client-and-loader.md) · [T65](docs/58-f2fs-quota-qemu.md) · [T66](docs/59-pressure-cgroups-qemu.md) |
 | **T67 · `#79`** | 修复空尾引用内部偏移；真机客户端初始化错误未重现。`/data` 挂载与部分 Android 初始化成功，但 TEE 加载不完整，用户存储初始化仍失败。 | [T67 实机](docs/60-t67-teei-empty-memref-hardware.md) |
 | **T68–T76** | 分项记录加载阶段和错误来源，启用签名支持、软件回退和经核验的 DM 挂载。 | [阶段](patches/t68-teei-load-stages.patch) · [来源](patches/t75-teei-load-source.patch) · [挂载测试](scripts/qemu-dm-linear.py) |
+| **T77–T86 / T90** | 离线 CMDQ、I²C、DSI、DMA 堆、DRM 与 BTF 实验。VKMS 仅供 QEMU 使用。 | [CMDQ](scripts/test-cmdq-power.py) · [DMA](scripts/qemu-gem-dma.py) · [VKMS](scripts/qemu-vkms.py) · [BTF](scripts/test-btf-image.py) |
 | **T89–T91 · `#87`** | 修复共享内存偏移和范围检查。T91 实机仍停在 `post-fs-data`。 | [偏移](patches/t89-teei-shm-offset.patch) · [边界](patches/t91-teei-shm-guards.patch) · [启动取证](scripts/android-init-evidence.py) |
 | **T92 · `#88`** | 实机确认共享 VFS 通道有活动，22 项加载结果与 T91 逐项一致。 | [VFS 检查点](patches/t92-teei-vfs-checkpoints.patch) · [加载取证](scripts/teei-load-evidence.py) |
+| **T93–T94 · `#89`–`#90`** | 两者中只有 `#90` 确认真机执行；改变显示 DMA 配置后，用户存储初始化仍失败。 | [DMA 对照](patches/t94-dandelion-display-dma-control.patch) · [Binder](scripts/qemu-binder.py) · [PID 1](scripts/qemu-init-handoff.py) |
+| **T95–T96 · `#91`–`#92`** | 分别验证模拟面板总线与固件帧缓冲。原生 DSI、面板和偏压节点仍禁用。 | [Xinli 面板](kernel/panel-xinli-nt36525b.c) · [板树](scripts/build-display-dtb.py) · [帧缓冲取证](scripts/lkfb-evidence.py) |
 
 ### 离线复现
 
@@ -190,15 +207,22 @@ python3 -IB scripts/test-android-init-evidence.py
 python3 -IB scripts/test-teei-load-evidence.py
 python3 -IB scripts/test-t57-fixture.py
 python3 -IB scripts/test-boot-verifiers.py
+python3 -IB scripts/test-bringup-ladder.py
+python3 -IB scripts/test-lk-framebuffer.py
+python3 -IB scripts/test-lkfb-evidence.py
 ```
 
 内核增量以 **T67 已移植的 TEEI 300 树**为起点，不能直接套在原始 ACK 上。依次应用 T68、T69、T73、T75、T89、T91、T92 补丁，并合入 [T71](patches/t71-fs-verity-signatures.config) 和 [T74](patches/t74-fscrypt-inline.config) 配置片段。已在临时副本中反向撤销再依序应用 7 个补丁，涉及的 11 个文件与 T92 构建树逐字节一致。分析本地控制台时，`teei-load-evidence.py --strict` 要求逐项结果；T92 再加 `--require-vfs`。解析通过只表明证据完整，不代表 Android 启动成功。
+
+**T96 显示路径。** 在独立的 T92 副本中，按顺序应用[补丁目录](patches)中的 `tc62`、`tc63`、`t77b`、`t78`、`t80`、`t81`、`t84`、`t85`、`t86`、`t95-xinli-lk-match`、`t96-dandelion-lkfb`。反向撤销后再应用，涉及的 36 个文件逐字节一致。**单独**生成内嵌 DTB：使用未改动的 T92 树及其 T63 板树执行 `python3 -IB scripts/build-display-dtb.py --xinli "$T92" out/t63-teei-dandelion.dtb out/t95-xinli-disabled.dtb`。它按顺序应用 T94 和 T95，不使用 T79 偏压实验板树。用 [T47 安装脚本](scripts/install-t47-fdt-override.py)中的 `c_array()` 只生成 `drivers/misc/bringup_fdt_blob.h`；重新执行完整安装脚本会覆盖已打补丁的 C 文件。
+
+使用 `tc63`、`t77`、`t82` 配置片段，再设 `FB_SIMPLE=y`、`FB_DEVICE=y`、`FRAMEBUFFER_CONSOLE=n`、`DRM_FBDEV_EMULATION=n`、`DRM_SIMPLEDRM=n`。无需 T83 或 T90。准备可信的 ARM64 构建树、导出的 UAPI 头文件、Clang/LLD、DTC 工具和 `qemu-system-aarch64` 后，执行 `python3 -IB scripts/qemu-lkfb.py --tree "$T96"`。访客用合成板树替换内嵌板树，不在虚拟机上驱动真机硬件。内核和生成的 DTB 是本地输入，不提供下载。
 
 ### 已验证的能力
 
 | 层次 | 真机或可复现测试中观察到的结果 | 尚未证明 |
 |---|---|---|
-| 内核与驱动 | `#88` 在真实设备启动；平台时钟、电源域、存储和 TEEI 进入启动链。 | 所有 vendor 驱动可长期稳定运行；外设完整。 |
+| 内核与驱动 | `#90` 在真实设备到达 Android init；平台时钟、电源域、存储和 TEEI 进入启动链。 | 所有 vendor 驱动可长期稳定运行；外设完整。 |
 | 存储 | 真实 eMMC HS200；GUID 分区；super 五分区只读 DM；七个 ext4 读写挂载与 fsck；F2FS `/data` 挂载。 | 用户数据已解锁或可正常使用；原厂加密与数据完整。 |
 | SELinux 与 init | 真实策略被接受并 enforcing；真实 init 第二阶段、vendor 自检、多个服务启动请求、bootstrap/linkerconfig。 | 所有服务健康常驻；完整 Android `boot completed`。 |
 | TEE 与密钥 | TEEI 固件启动完成；Keymaster 4.0 Beanpod 对 TEE 的依赖已定位；离线客户端和加载器增强通过回归。 | 22 个加载请求全部成功；Keystore/Keymaster 正常工作；CE 密钥可用。 |
@@ -223,7 +247,7 @@ dandelion-6.12/
 
 | 想了解 | 推荐入口 |
 |---|---|
-| **最新实机状态** | [T92 真机与 T91 对照](#最新进展) · [离线复现](#离线复现) |
+| **最新实机状态** | [T94 实机与 T96 离线进度](#最新进展) · [离线复现](#离线复现) |
 | **TEE 与 Keymaster 为什么相关** | [Keymaster Beanpod 对 Microtrust TEE 的依赖](docs/51-keymaster-beanpod-microtrust-tee-gap.md) · [T63 TEEI 真机报告](docs/56-teei-t63-hardware.md) |
 | **Android init 如何走到今天** | [T61p 守护进程与服务](docs/41-real-init-vendor-services-and-android-daemons.md) · [T61t 七分区挂载](docs/45-real-init-seven-partition-mounts-and-vold-signal6.md) · [T61z 五张只读 DM 映射](docs/50-five-active-readonly-dm-maps-and-keymaster-gap.md) |
 | **离线测试与驱动方法** | [T64/T64b TEE 内核客户端与加载器](docs/57-teei-kernel-client-and-loader.md) · [T65 F2FS 配额 QEMU 对照](docs/58-f2fs-quota-qemu.md) · [T66 PSI 与旧版 cgroup](docs/59-pressure-cgroups-qemu.md) |

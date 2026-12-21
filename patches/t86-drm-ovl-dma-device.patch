@@ -1,0 +1,197 @@
+DRM: retain the scanout DMA device across GEM DMA and PRIME operations
+
+Backport the DMA device selection from haretic/android-kernel-mt6765-rabbitr1
+61713405a. Keep the DRM parent for component lifetime and default DMA.
+MTK selects the first CRTC overlay before registration. Include the 6.12
+noncoherent sync path. Rebuild all users of struct drm_device together.
+
+--- a/include/drm/drm_device.h
++++ b/include/drm/drm_device.h
+@@ -317,6 +317,16 @@
+ 	 * Root directory for debugfs files.
+ 	 */
+ 	struct dentry *debugfs_root;
++
++	/** @dma_dev: Optional DMA device held for the lifetime of the DRM device. */
++	struct device *dma_dev;
+ };
+ 
++void drm_dev_set_dma_dev(struct drm_device *dev, struct device *dma_dev);
++
++static inline struct device *drm_dev_dma_dev(struct drm_device *dev)
++{
++	return dev->dma_dev ?: dev->dev;
++}
++
+ #endif
+--- a/drivers/gpu/drm/drm_drv.c
++++ b/drivers/gpu/drm/drm_drv.c
+@@ -497,6 +497,15 @@
+ }
+ EXPORT_SYMBOL(drm_dev_unplug);
+ 
++/* Set before publishing the device or allocating any GEM buffers. */
++void drm_dev_set_dma_dev(struct drm_device *dev, struct device *dma_dev)
++{
++	dma_dev = get_device(dma_dev);
++	put_device(dev->dma_dev);
++	dev->dma_dev = dma_dev;
++}
++EXPORT_SYMBOL(drm_dev_set_dma_dev);
++
+ /*
+  * DRM internal mount
+  * We want to be able to allocate our own "struct address_space" to control
+@@ -585,6 +594,8 @@
+ {
+ 	drm_fs_inode_free(dev->anon_inode);
+ 
++	put_device(dev->dma_dev);
++	dev->dma_dev = NULL;
+ 	put_device(dev->dev);
+ 	/* Prevent use-after-free in drm_managed_release when debugging is
+ 	 * enabled. Slightly awkward, but can't really be helped. */
+--- a/drivers/gpu/drm/drm_gem_dma_helper.c
++++ b/drivers/gpu/drm/drm_gem_dma_helper.c
+@@ -144,12 +144,13 @@
+ 		return dma_obj;
+ 
+ 	if (dma_obj->map_noncoherent) {
+-		dma_obj->vaddr = dma_alloc_noncoherent(drm->dev, size,
++		dma_obj->vaddr = dma_alloc_noncoherent(drm_dev_dma_dev(drm),
++						       size,
+ 						       &dma_obj->dma_addr,
+ 						       DMA_TO_DEVICE,
+ 						       GFP_KERNEL | __GFP_NOWARN);
+ 	} else {
+-		dma_obj->vaddr = dma_alloc_wc(drm->dev, size,
++		dma_obj->vaddr = dma_alloc_wc(drm_dev_dma_dev(drm), size,
+ 					      &dma_obj->dma_addr,
+ 					      GFP_KERNEL | __GFP_NOWARN);
+ 	}
+@@ -234,11 +235,12 @@
+ 		drm_prime_gem_destroy(gem_obj, dma_obj->sgt);
+ 	} else if (dma_obj->vaddr) {
+ 		if (dma_obj->map_noncoherent)
+-			dma_free_noncoherent(gem_obj->dev->dev, dma_obj->base.size,
++			dma_free_noncoherent(drm_dev_dma_dev(gem_obj->dev),
++					     dma_obj->base.size,
+ 					     dma_obj->vaddr, dma_obj->dma_addr,
+ 					     DMA_TO_DEVICE);
+ 		else
+-			dma_free_wc(gem_obj->dev->dev, dma_obj->base.size,
++			dma_free_wc(drm_dev_dma_dev(gem_obj->dev), dma_obj->base.size,
+ 				    dma_obj->vaddr, dma_obj->dma_addr);
+ 	}
+ 
+@@ -428,7 +430,7 @@
+ 	if (!sgt)
+ 		return ERR_PTR(-ENOMEM);
+ 
+-	ret = dma_get_sgtable(obj->dev->dev, sgt, dma_obj->vaddr,
++	ret = dma_get_sgtable(drm_dev_dma_dev(obj->dev), sgt, dma_obj->vaddr,
+ 			      dma_obj->dma_addr, obj->size);
+ 	if (ret < 0)
+ 		goto out;
+@@ -535,11 +537,11 @@
+ 	if (dma_obj->map_noncoherent) {
+ 		vma->vm_page_prot = vm_get_page_prot(vma->vm_flags);
+ 
+-		ret = dma_mmap_pages(dma_obj->base.dev->dev,
++		ret = dma_mmap_pages(drm_dev_dma_dev(obj->dev),
+ 				     vma, vma->vm_end - vma->vm_start,
+ 				     virt_to_page(dma_obj->vaddr));
+ 	} else {
+-		ret = dma_mmap_wc(dma_obj->base.dev->dev, vma, dma_obj->vaddr,
++		ret = dma_mmap_wc(drm_dev_dma_dev(obj->dev), vma, dma_obj->vaddr,
+ 				  dma_obj->dma_addr,
+ 				  vma->vm_end - vma->vm_start);
+ 	}
+--- a/drivers/gpu/drm/drm_fb_dma_helper.c
++++ b/drivers/gpu/drm/drm_fb_dma_helper.c
+@@ -10,6 +10,7 @@
+  */
+ 
+ #include <drm/drm_damage_helper.h>
++#include <drm/drm_device.h>
+ #include <drm/drm_fb_dma_helper.h>
+ #include <drm/drm_fourcc.h>
+ #include <drm/drm_framebuffer.h>
+@@ -143,7 +144,8 @@
+ 			offset = clip.y1 * state->fb->pitches[i];
+ 
+ 			nb_bytes = (clip.y2 - clip.y1) * state->fb->pitches[i];
+-			dma_sync_single_for_device(drm->dev, daddr + offset,
++			dma_sync_single_for_device(drm_dev_dma_dev(drm),
++						   daddr + offset,
+ 						   nb_bytes, DMA_TO_DEVICE);
+ 		}
+ 	}
+--- a/drivers/gpu/drm/drm_prime.c
++++ b/drivers/gpu/drm/drm_prime.c
+@@ -845,7 +845,7 @@
+ 		return ERR_PTR(-ENOMEM);
+ 
+ 	if (dev)
+-		max_segment = dma_max_mapping_size(dev->dev);
++		max_segment = dma_max_mapping_size(drm_dev_dma_dev(dev));
+ 	if (max_segment == 0)
+ 		max_segment = UINT_MAX;
+ 	err = sg_alloc_table_from_pages_segment(sg, pages, nr_pages, 0,
+@@ -1004,7 +1004,7 @@
+ struct drm_gem_object *drm_gem_prime_import(struct drm_device *dev,
+ 					    struct dma_buf *dma_buf)
+ {
+-	return drm_gem_prime_import_dev(dev, dma_buf, dev->dev);
++	return drm_gem_prime_import_dev(dev, dma_buf, drm_dev_dma_dev(dev));
+ }
+ EXPORT_SYMBOL(drm_gem_prime_import);
+ 
+--- a/drivers/gpu/drm/mediatek/mtk_drm_drv.c
++++ b/drivers/gpu/drm/mediatek/mtk_drm_drv.c
+@@ -575,8 +575,7 @@
+ 		goto err_component_unbind;
+ 	}
+ 
+-	for (i = 0; i < private->data->mmsys_dev_num; i++)
+-		private->all_drm_private[i]->dma_dev = dma_dev;
++	drm_dev_set_dma_dev(drm, dma_dev);
+ 
+ 	/*
+ 	 * Configure the DMA segment size to make sure we get contiguous IOVA
+@@ -610,25 +609,12 @@
+ 
+ DEFINE_DRM_GEM_FOPS(mtk_drm_fops);
+ 
+-/*
+- * ACK 6.12 has no drm_dev_set_dma_dev(): keep using the OVL device as the
+- * dma-buf import / DMA allocation device, as the original ACK driver did.
+- */
+-static struct drm_gem_object *mtk_gem_prime_import(struct drm_device *dev,
+-						   struct dma_buf *dma_buf)
+-{
+-	struct mtk_drm_private *private = dev->dev_private;
+-
+-	return drm_gem_prime_import_dev(dev, dma_buf, private->dma_dev);
+-}
+-
+ static const struct drm_driver mtk_drm_driver = {
+ 	.driver_features = DRIVER_MODESET | DRIVER_GEM | DRIVER_ATOMIC,
+ 
+ 	DRM_GEM_DMA_DRIVER_OPS,
+ 	DRM_FBDEV_DMA_DRIVER_OPS,
+ 
+-	.gem_prime_import = mtk_gem_prime_import,
+ 	.fops = &mtk_drm_fops,
+ 
+ 	.name = DRIVER_NAME,
+--- a/drivers/gpu/drm/mediatek/mtk_drm_drv.h
++++ b/drivers/gpu/drm/mediatek/mtk_drm_drv.h
+@@ -54,7 +54,6 @@
+ 
+ struct mtk_drm_private {
+ 	struct drm_device *drm;
+-	struct device *dma_dev;
+ 	bool mtk_drm_bound;
+ 	bool drm_master;
+ 	struct device *dev;

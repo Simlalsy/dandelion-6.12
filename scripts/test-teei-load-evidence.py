@@ -69,6 +69,27 @@ class EvidenceTest(unittest.TestCase):
         self.assertEqual(parse(io.BytesIO(BATCH + BOOT)), {'status': 'no_records'})
         self.invalid(FIRST + BOOT + SECOND + SUMMARY)
 
+    def test_expected_build(self):
+        header = (b'[    0.000000] Booting Linux on physical CPU 0x00 [0x1234]\n'
+                  b'[    0.000000] Linux version 6.12.97-private (PRIVATE) #88 SMP\n')
+        batch = b''.join(b'[    1.000001] ' + line + b'\n' for line in PAIRED.splitlines())
+        old = header + batch
+        new = old.replace(b'#88', b'#89')
+        rejected = {'status': 'invalid', 'reason': 'build_mismatch',
+                    'expected_build': 89, 'observed_build': 88}
+        self.assertEqual(self.cli(new + old, 1, '--expect-build', '89', '--strict', '-'), rejected)
+        self.assertEqual(self.cli(old, 1, '--expect-build', '89', '--require-vfs', '-'), rejected)
+        self.assertEqual(self.cli(old + new, 0, '--expect-build', '89', '-'), parse(io.BytesIO(PAIRED)))
+        self.assertEqual(self.cli(old + header.replace(b'#88', b'#89'), 1, '--expect-build', '89', '-'),
+                         {'status': 'no_records'})
+        for data in (PAIRED, header + header.splitlines(keepends=True)[1] + batch,
+                     old + header.splitlines(keepends=True)[0], b'x' * 0x40000 + old):
+            result = self.cli(data, 1, '--expect-build', '88', '-')
+            self.assertEqual(set(result), {'status', 'reason'})
+            self.assertEqual(result['status'], 'invalid')
+        for value in ('0', '-1', '1000000', 'PRIVATE'):
+            self.assertEqual(self.cli(old, 2, '--expect-build', value, '-')['reason'], 'arguments')
+
     def test_incomplete_or_mixed(self):
         cases = [FIRST, FIRST + SECOND, FIRST + SUMMARY, SECOND + SUMMARY, FIRST + BATCH,
                  SECOND + FIRST + SUMMARY, BATCH + FIRST, BATCH + SUMMARY,

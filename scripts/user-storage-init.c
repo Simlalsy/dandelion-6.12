@@ -453,6 +453,14 @@ static void probe_foundations(void)
 }
 #endif
 
+#if defined(T62_REAL_INIT_HANDOFF) && (!defined(T61_CANONICAL_ROOT) || \
+    !defined(T61_INIT_CHILD_PROBE) || !defined(T61_EXEC_DIAGNOSTICS) || \
+    !defined(T61_INIT_SELINUX_SETUP) || !defined(T61_INIT_SELINUXFS) || !defined(T61_INIT_MNT_TMPFS) || \
+    !defined(T61_INIT_DEV_DIRS) || !defined(T61_INIT_DEVPTY) || !defined(T61_VENDOR_MNT_DIRS) || \
+    !defined(T61_OUTER_DM_LINEAR) || !defined(T61_BYNAME_NODES) || !defined(T61_BYNAME_USERDATA))
+#error "PID 1 handoff requires verified DM roots, verified partitions, mount setup and SELinux setup"
+#endif
+
 #ifdef T61_CANONICAL_ROOT
 #define T61_SIGCHLD 17L
 #define T61_CHILD_STACK_SIZE 16384
@@ -1505,6 +1513,24 @@ static const struct t61_diag_mount t61_diag_mounts[] = {
 };
 static int t61_diag_mounted[3];
 
+#ifdef T62_REAL_INIT_HANDOFF
+static int t62_mount_targets_ready(void)
+{
+    static const char *const paths[] = {"/newroot/apex", "/newroot/mnt"};
+    const size_t extra = sizeof(paths) / sizeof(paths[0]);
+    for (size_t i = 0; i < extra + sizeof(t61_diag_mounts) / sizeof(t61_diag_mounts[0]); i++) {
+        const char *path = i < extra ? paths[i] : t61_diag_mounts[i - extra].path;
+        struct statx st;
+        if (call(statx, AT_FDCWD, path, AT_SYMLINK_NOFOLLOW, STATX_TYPE, &st, 0) ||
+            (st.stx_mode & S_IFMT) != S_IFDIR) {
+            put("<5>T62: INVALID mount_target="); put(path); send();
+            return 0;
+        }
+    }
+    return 1;
+}
+#endif
+
 static void t61_mount_diag_fs(void)
 {
     for (size_t i = 0; i < sizeof(t61_diag_mounts) / sizeof(t61_diag_mounts[0]); i++) {
@@ -1611,7 +1637,28 @@ static __attribute__((noreturn)) void t61_child(void)
     __builtin_unreachable();
 }
 
+#ifdef T62_REAL_INIT_HANDOFF
+#define T62_CLOCK_MONOTONIC 1L
+static long t62_wait_toybox(long pid, int *status, long timeout_ms)
+{
+    long deadline = 0;
+    for (;;) {
+        long ret = call(wait4, pid, status, T61_WNOHANG, 0, 0, 0);
+        if (ret && ret != -EINTR) return ret;
+        struct __kernel_timespec ts;
+        long err = call(clock_gettime, T62_CLOCK_MONOTONIC, &ts, 0, 0, 0, 0);
+        if (err) return err;
+        long now = ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+        if (!deadline) deadline = now + timeout_ms;
+        if (now >= deadline) return 0;
+        delay(0, 10000000);
+    }
+}
+
+static int t61_probe_toybox(void)
+#else
 static void t61_probe_toybox(void)
+#endif
 {
     unsigned long top = (unsigned long)(t61_child_stack + sizeof(t61_child_stack));
     top &= ~15UL;
@@ -1620,13 +1667,31 @@ static void t61_probe_toybox(void)
         put("<5>T61: STAGE t61_clone ok=0 err=");
         number(pid);
         send();
+#ifdef T62_REAL_INIT_HANDOFF
+        return 0;
+#else
         return;
+#endif
     }
     if (pid == 0) {
         t61_child();
         __builtin_unreachable();
     }
     int status = 0;
+#ifdef T62_REAL_INIT_HANDOFF
+    long waited = t62_wait_toybox(pid, &status, 5000);
+    int timed_out = waited == 0;
+    if (timed_out && pid > 0) {
+        long killed = call(kill, pid, T61_SIGKILL, 0, 0, 0, 0);
+        put("<5>T62: TOYBOX_TIMEOUT pid="); number(pid);
+        put(" timeout_ms=5000 kill_ret="); number(killed); send();
+        waited = t62_wait_toybox(pid, &status, 1000);
+    }
+    if (waited != pid) {
+        put("<5>T62: STOP reason=toybox-unreaped wait_ret="); number(waited); send();
+        return -1;
+    }
+#else
     long waited;
     do {
         waited = call(wait4, pid, &status, 0, 0, 0, 0);
@@ -1639,6 +1704,7 @@ static void t61_probe_toybox(void)
         send();
         return;
     }
+#endif
     long exited = (status & 0x7f) == 0;
     long code = exited ? ((status >> 8) & 0xff) : 0;
     long signal = exited ? 0 : (status & 0x7f);
@@ -1651,6 +1717,9 @@ static void t61_probe_toybox(void)
     put(" signal=");
     number(signal);
     send();
+#ifdef T62_REAL_INIT_HANDOFF
+    return !timed_out && exited && code == 0;
+#endif
 }
 
 #ifdef T61_INIT_CHILD_PROBE
@@ -2095,6 +2164,31 @@ static int t76_create_links(void)
 }
 #endif
 
+#ifdef T62_REAL_INIT_HANDOFF
+static int t62_directory_ready(const char *path, long mode)
+{
+    struct statx st;
+    return !call(statx, AT_FDCWD, path, AT_SYMLINK_NOFOLLOW, STATX_TYPE | STATX_MODE, &st, 0) &&
+           (st.stx_mask & (STATX_TYPE | STATX_MODE)) == (STATX_TYPE | STATX_MODE) &&
+           st.stx_mode == (S_IFDIR | mode);
+}
+
+static __attribute__((noreturn)) void t62_stop(const char *reason)
+{
+    put("<5>T62: STOP reason="); put(reason); send();
+    // The original mount tree is no longer a safe cleanup target for global PID 1.
+    delay(2, 0);
+    for (;;) {
+        put("<5>T62: STOP_ALIVE pid="); number(call(getpid, 0, 0, 0, 0, 0, 0));
+        put(" reason="); put(reason); send();
+        delay(60, 0);
+    }
+}
+#define t61_init_fail(reason, code) t62_stop(reason)
+#else
+#define t61_init_fail(reason, code) do { call(exit_group, code, 0, 0, 0, 0, 0); __builtin_unreachable(); } while (0)
+#endif
+
 static __attribute__((noreturn)) void t61_init_child(void)
 {
     long dup_out = call(dup3, kmsg, 1, 0, 0, 0, 0);
@@ -2116,24 +2210,21 @@ static __attribute__((noreturn)) void t61_init_child(void)
     number(ret);
     send();
     if (ret) {
-        call(exit_group, 126, 0, 0, 0, 0, 0);
-        __builtin_unreachable();
+        t61_init_fail("chroot", 126);
     }
     ret = call(chdir, "/", 0, 0, 0, 0, 0);
     if (ret) {
         put("<5>T61E: CHDIR ret=");
         number(ret);
         send();
-        call(exit_group, 126, 0, 0, 0, 0, 0);
-        __builtin_unreachable();
+        t61_init_fail("chdir", 126);
     }
     ret = call(mount, 0, "/", 0, MS_REC | MS_PRIVATE, 0, 0);
     put("<5>T61E: PRIVATE ret=");
     number(ret);
     send();
     if (ret) {
-        call(exit_group, 126, 0, 0, 0, 0, 0);
-        __builtin_unreachable();
+        t61_init_fail("private", 126);
     }
     long u_dev = call(umount2, "/dev", T61_MNT_DETACH, 0, 0, 0, 0);
 #ifdef T61_INIT_BIG_DEV_TMPFS
@@ -2165,6 +2256,11 @@ static __attribute__((noreturn)) void t61_init_child(void)
         put("<5>T61G: MKDIR path=/dev/shm ret=");
         number(d_shm);
         send();
+#ifdef T62_REAL_INIT_HANDOFF
+        if (d_socket || d_pts || d_shm || !t62_directory_ready("/dev/socket", 0755) ||
+            !t62_directory_ready("/dev/pts", 0755) || !t62_directory_ready("/dev/shm", 0755))
+            t62_stop("device-dirs");
+#endif
 #endif
 #ifdef T61_INIT_DEVPTY
         long m_pts = call(mount, "devpts", "/dev/pts", "devpts", 0,
@@ -2183,13 +2279,15 @@ static __attribute__((noreturn)) void t61_init_child(void)
         put(" open=");
         number(pty_fd);
         send();
+#ifdef T62_REAL_INIT_HANDOFF
+        if (m_pts || n_ptmx || pty_fd < 0) t62_stop("devpts");
+#endif
 #endif
     }
 #ifdef T61_BYNAME_NODES
     if (m_dev || !t76_create_links()) {
         put("<5>T76: BYNAME setup failed"); send();
-        call(exit_group, 126, 0, 0, 0, 0, 0);
-        __builtin_unreachable();
+        t61_init_fail("device-links", 126);
     }
 #endif
     put("<5>T61E: DEV umount=");
@@ -2246,7 +2344,11 @@ static __attribute__((noreturn)) void t61_init_child(void)
             long chmod_ret = -1;
             if (!r) {
                 chmod_ret = call(fchmodat, AT_FDCWD, t61t_dirs[i].path, t61t_dirs[i].mode, 0, 0, 0);
+#ifdef T62_REAL_INIT_HANDOFF
+                if (!chmod_ret && t62_directory_ready(t61t_dirs[i].path, t61t_dirs[i].mode)) t61t_ok++;
+#else
                 if (!chmod_ret) t61t_ok++;
+#endif
             }
             put("<5>T61T: VENDOR_MKDIR path=");
             put(t61t_dirs[i].path);
@@ -2262,6 +2364,9 @@ static __attribute__((noreturn)) void t61_init_child(void)
         number(t61t_ok);
         put(" expected=6");
         send();
+#ifdef T62_REAL_INIT_HANDOFF
+        if (t61t_ok != (long)(sizeof(t61t_dirs) / sizeof(t61t_dirs[0]))) t62_stop("vendor-dirs");
+#endif
     } else {
         put("<5>T61T: VENDOR_DIRS skipped mount=");
         number(m_mnt);
@@ -2278,6 +2383,13 @@ static __attribute__((noreturn)) void t61_init_child(void)
     put(" errno=");
     number(m_selinux < 0 ? -m_selinux : 0);
     send();
+#ifdef T62_REAL_INIT_HANDOFF
+    if (pid != 1 || u_dev || m_dev || n_null || n_random || n_urandom || n_kmsg ||
+        u_proc || m_proc || m_mnt || m_selinux) t62_stop("init-filesystems");
+#ifndef T61_UEVENT_ZERO_OWN
+    if (n_zero) t62_stop("device-zero");
+#endif
+#endif
 #endif
 #ifdef T61_INIT_PRINTK_GUARD
     long pg_fd = call(openat, AT_FDCWD, "/dev/.t61n_printk",
@@ -2327,9 +2439,9 @@ static __attribute__((noreturn)) void t61_init_child(void)
     put("<5>T61E: EXEC ret=");
     number(ret);
     send();
-    call(exit_group, 127, 0, 0, 0, 0, 0);
-    __builtin_unreachable();
+    t61_init_fail("exec-init", 127);
 }
+#undef t61_init_fail
 
 #ifdef T61_DIAG_STATUS
 static void t61_diag_comm_raw(char kind, long value)
@@ -2624,12 +2736,35 @@ static void t61_canonical_root(int super)
 #ifdef T61_ROOT_DISCOVERY
     t61_discover_root();
 #endif
+#ifdef T62_REAL_INIT_HANDOFF
+    if (t62_mount_targets_ready()) {
+        t61_prepare_apex();
+        if (t61_apex_mounted) t61_mount_diag_fs();
+    }
+    if (!t61_apex_mounted || !t61_diag_mounted[0] || !t61_diag_mounted[1] || !t61_diag_mounted[2]) {
+        put("<5>T62: SKIP reason=handoff-mounts"); send();
+        goto cleanup;
+    }
+#else
     t61_prepare_apex();
 #ifdef T61_EXEC_DIAGNOSTICS
     if (t61_root_mounted[0]) t61_mount_diag_fs();
 #endif
+#endif
     if (t61_root_mounted[0]) {
+#ifdef T62_REAL_INIT_HANDOFF
+        int toybox = t61_probe_toybox();
+        if (toybox < 0) {
+            // An unreaped child may still be using the mounts.
+            for (;;) delay(60, 0);
+        }
+        if (!toybox) {
+            put("<5>T62: SKIP reason=toybox"); send();
+            goto cleanup;
+        }
+#else
         t61_probe_toybox();
+#endif
     } else {
         put("<5>T61: STAGE t61_probe skipped=1 reason=system_absent mounts=");
         number(t61_mounts);
@@ -2643,6 +2778,9 @@ static void t61_canonical_root(int super)
         number(t61_mounts);
         send();
     }
+#endif
+#ifdef T62_REAL_INIT_HANDOFF
+cleanup:
 #endif
     t61_cleanup();
 #ifdef T61_OUTER_DM_LINEAR

@@ -1,0 +1,11 @@
+--- a/drivers/mailbox/mtk-cmdq-mailbox.c
++++ b/drivers/mailbox/mtk-cmdq-mailbox.c
+@@ -455,7 +455,7 @@ int cmdq_mbox_send(struct mbox_chan *chan, struct cmdq_pkt *pkt)
+ 	int ret;
+ 
+ 	spin_lock_irqsave(&chan->lock, flags);
+-	if (!chan->cl || chan->msg_count || chan->active_req)
++	if (!chan->cl || chan->msg_count || chan->active_req != MBOX_NO_MSG)
+ 		ret = -EBUSY;
+ 	else
+ 		ret = cmdq_mbox_send_data(chan, pkt);

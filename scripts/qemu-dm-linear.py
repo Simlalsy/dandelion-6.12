@@ -32,10 +32,13 @@ def populate(name, root, reader, case):
     if name != 'system':
         return
     for entry in (*NAMES[1:], 'dev', 'sys', 'proc', 'mnt', 'apex'):
-        if case == 'symlink' and entry == 'system_ext':
-            (root / entry).symlink_to('mnt')
-        elif case != 'partial' or entry != 'system_ext':
+        if (case == 'symlink' and entry == 'system_ext') or case == 'symlink-' + entry:
+            (root / entry).symlink_to('sys' if entry == 'mnt' else 'mnt')
+        elif (case != 'partial' or entry != 'system_ext') and case != 'missing-' + entry:
             (root / entry).mkdir()
+    if case == 'missing-runtime':
+        (root / 'system/bin/init').write_bytes(reader)
+        return
     runtime = root / 'system/apex/com.android.runtime'
     runtime.mkdir(parents=True)
     (runtime / 'fixture').write_text('system\n')
@@ -43,7 +46,14 @@ def populate(name, root, reader, case):
     for target in (root / 'system/bin/init', runtime / 'bin/toybox'):
         target.write_bytes(reader)
         target.chmod(0o755)
-    (root / 'system/bin/toybox').symlink_to('/apex/com.android.runtime/bin/toybox')
+    if case == 'init-noexec':
+        (root / 'system/bin/init').chmod(0o644)
+    if case != 'toybox-missing':
+        (root / 'system/bin/toybox').symlink_to('/apex/com.android.runtime/bin/toybox')
+    if case == 'toybox-noexec':
+        (runtime / 'bin/toybox').chmod(0o644)
+    if case in ('toybox-nonzero', 'toybox-timeout'):
+        (root / 'toybox-case').write_text(case + '\n')
 
 
 def events(log):

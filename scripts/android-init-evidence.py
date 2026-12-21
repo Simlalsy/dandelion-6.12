@@ -98,7 +98,7 @@ def keymaster_startup(lines):
     }
 
 
-def analyze(log):
+def active_boot(log, *, expected_build=None):
     if len(log) > 0x40000 or b'\0' in log:
         return invalid('invalid_console')
     boots = list(BOOT.finditer(log))
@@ -120,7 +120,17 @@ def analyze(log):
     banner = BANNER.fullmatch(lines[1]) if len(lines) > 1 else None
     if not banner:
         return invalid('missing_build')
+    observed = int(banner[3])
+    if expected_build is not None and observed != expected_build:
+        return {**invalid('build_mismatch'), 'expected_build': expected_build, 'observed_build': observed}
+    return lines, banner
 
+
+def analyze(log, *, expected_build=None):
+    boot = active_boot(log, expected_build=expected_build)
+    if isinstance(boot, dict):
+        return boot
+    lines, banner = boot
     seen, values, jobs = {}, {}, {}
     phase = None
     fault = False
@@ -215,15 +225,18 @@ def main(argv=None):
     ap = Parser(description=__doc__, allow_abbrev=False)
     ap.add_argument('file', type=Path, help='saved active console (default) or expdb')
     ap.add_argument('--expdb', action='store_true', help='extract the active console from a saved expdb')
+    ap.add_argument('--expect-build', type=int, metavar='N', help='require kernel build #N in the last boot')
     try:
         args = ap.parse_args(argv)
+        if args.expect_build is not None and not 1 <= args.expect_build <= 999999:
+            raise ValueError
         if not args.file.is_file() or (not args.expdb and args.file.stat().st_size > 0x40000):
             raise ValueError
         log = args.file.read_bytes()
         if args.expdb:
             console = runpy.run_path(str(Path(__file__).with_name('t57-console.py')))['console']
             log = console(log)
-        result = analyze(log)
+        result = analyze(log, expected_build=args.expect_build)
     except (OSError, ValueError):
         result = invalid('invalid_input')
     print(json.dumps(result, sort_keys=True))

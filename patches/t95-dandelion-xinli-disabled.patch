@@ -1,0 +1,81 @@
+--- a/arch/arm64/boot/dts/mediatek/dandelion.dts
++++ b/arch/arm64/boot/dts/mediatek/dandelion.dts
+@@ -107,6 +107,78 @@
+ &wdma0 {
+ 	status = "disabled";
+ };
++
++&i2c6 {
++	status = "disabled";
++
++	regulator@3e {
++		compatible = "ti,tps65132";
++		reg = <0x3e>;
++		status = "disabled";
++
++		bias_outp: outp {
++			enable-gpios = <&pio 168 GPIO_ACTIVE_HIGH>;
++		};
++
++		bias_outn: outn {
++			enable-gpios = <&pio 173 GPIO_ACTIVE_HIGH>;
++		};
++	};
++};
++
++&dsi {
++	status = "disabled";
++
++	ports {
++		#address-cells = <1>;
++		#size-cells = <0>;
++
++		port@1 {
++			reg = <1>;
++			#address-cells = <1>;
++			#size-cells = <0>;
++
++			dandelion_dsi_out: endpoint@0 {
++				reg = <0>;
++				remote-endpoint = <&xinli_panel_in>;
++			};
++		};
++	};
++
++	panel@0 {
++		compatible = "xinli,nt36525b-boe-dandelion";
++		reg = <0>;
++		status = "disabled";
++		reset-gpios = <&pio 45 GPIO_ACTIVE_LOW>;
++		backlight-gpios = <&pio 154 GPIO_ACTIVE_HIGH>;
++		avdd-supply = <&bias_outp>;
++		avee-supply = <&bias_outn>;
++
++		port {
++			xinli_panel_in: endpoint {
++				remote-endpoint = <&dandelion_dsi_out>;
++			};
++		};
++	};
++};
++
++&pio {
++	spi3_pins: spi3-pins-default {
++		pins {
++			pinmux = <PINMUX_GPIO21__FUNC_SPI3_MI>,
++				 <PINMUX_GPIO22__FUNC_SPI3_CSB>,
++				 <PINMUX_GPIO23__FUNC_SPI3_MO>,
++				 <PINMUX_GPIO24__FUNC_SPI3_CLK>;
++		};
++	};
++};
++
++&spi3 {
++	status = "disabled";
++	mediatek,pad-select = <0>;
++	pinctrl-names = "default";
++	pinctrl-0 = <&spi3_pins>;
++};
+ 
+ /*
+  * mt6765.dtsi already names this node "reset-controller" and mtk_wdt really
