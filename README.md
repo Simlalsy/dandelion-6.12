@@ -13,10 +13,10 @@
 ### Latest progress
 
 > [!IMPORTANT]
-> **T91 · Linux 6.12 `#87` reached `post-fs-data` on the Redmi 9A. Android 13 still stopped at `init_user0` (exit 25).**<br>
-> T92 `#88` adds diagnostics and has only run offline. Neither a working home screen nor a boot animation has been demonstrated. This is **not a daily-driver ROM**.
+> **T92 · Linux 6.12 `#88` reached `post-fs-data` on the Redmi 9A. Android 13 still stopped at `init_user0` (exit 25).**<br>
+> All 22 loader outcomes matched T91 `#87`. The new counters confirm activity on the TEE file-service channel, not a successful Android boot. No home screen or boot animation yet. This is **not a daily-driver ROM**.
 
-| Area | Hardware evidence · T91, 2026-12-21 |
+| Area | Hardware evidence · T92, 2026-12-21 |
 |---|---|
 | Storage | The probe mounted five read-only `dm-linear` devices and verified eight partition aliases. Android mounted seven ext4 partitions read-write and F2FS `/data` as file-encrypted. |
 | Android init | The diagnostic PID 1 ran real second-stage init in a child namespace with SELinux enforcing. Both mount phases and `perform_apex_config` succeeded. |
@@ -24,12 +24,14 @@
 | Microtrust TEE | After `TEEI_BOOT_OK`, **16 driver requests and 5 TA requests** failed during `TEEC_OpenSession`. Request 22 reached the kernel list; this does not prove service readiness. |
 | User storage | `enablefilecrypto` exited 0. Keystore2 exited 1 and `earlyBootEnded` reported −129. `vold` reported a version mismatch during `init_user0`, which triggered a recovery request. |
 
-**What the trace narrows down.** All 21 failures had `gp=0xffff0008` (`ITEM_NOT_FOUND`), `origin=3`, `source=reply`. The last failure returned at 8.799 s, before the IRQ 154 warning at 8.847 s during request 22. This is not proof of a missing file or a cause of the storage failure. Both T67 and T91 logged a missing `wait_for_keymaster` service and two unmatched Keymaster interface starts before the kernel unlock marker. That sequence alone does not establish whether the HAL eventually registered.
+**Where loading stopped.** All 21 failures had `gp=0xffff0008` (`ITEM_NOT_FOUND`), `origin=3`, `source=reply`. In T92 the last failure returned at 8.728 s, before the IRQ 154 warning at 8.774 s during request 22. T67, T91 and T92 all logged a missing `wait_for_keymaster` service and two unmatched Keymaster interface starts before the kernel unlock marker. This sequence does not establish whether the HAL eventually registered or what caused the `vold` error.
 
-**T92 · offline only.** The [VFS patch](patches/t92-teei-vfs-checkpoints.patch) samples notification, read, write and interrupted reply-wait counts before the batch and after each request. These are shared-channel windows, not per-request attribution. No payloads, filenames or identifiers are logged by the new probe. The 11 synthetic boot cases, 32/64-bit TEEI echo, Binder and temporary F2FS interoperability tests do not exercise the phone's secure firmware.
+**T92 · shared file-service activity.** The [VFS probe](patches/t92-teei-vfs-checkpoints.patch) recorded 23 checkpoints: **66 notifications, 66 reads, 66 writes and 0 interrupted reply waits** across the batch. The three activity counters each rose by 16 in window 11, by 10 in window 22 and by 2 in each remaining window. The longest request shifted from slot 15 (167 ms) in T91 to slot 11 (166 ms) in T92. Other clients can share this channel. The counts rule out complete inactivity, not a failed file lookup. They identify neither a file nor the caller. The probe records no payloads, filenames or identifiers.
+
+**Offline controls.** The 11 synthetic boot cases, 32/64-bit TEEI echo, Binder and temporary F2FS interoperability tests run independently of the phone's secure firmware.
 
 > [!WARNING]
-> Real init performs read-write mounts and filesystem checks. `fsck.f2fs` updated the userdata superblock. The authorized T91 test used one reboot command and manual return to recovery. The T91 test boot was retained; the recovery, vbmeta and checked super header hashes were unchanged. A boot backup does not restore user data. **This is not a flashing guide.**
+> Real init mounts partitions read-write. T91 recorded an `fsck.f2fs` superblock update; its absence from the T92 log does not mean userdata was untouched. Each authorized test used one reboot command and a manual return to recovery. T92 remains installed as a diagnostic boot; recovery, vbmeta and the first 4 MiB of super matched the pre-test hashes. A boot backup cannot restore user data. **This is not a flashing guide.**
 
 ### Scope and boundaries
 
@@ -64,7 +66,7 @@ This project advances step by step from a booting kernel toward a real Android u
 | **T67 · `#79`** | Fixes the internal offset for an empty end reference; hardware client initialization errors no longer recur. `/data` mounting and initial Android steps coexist with partial TEE loading and failed user-storage initialization. | [T67 hardware](docs/60-t67-teei-empty-memref-hardware.md) |
 | **T68–T76** | Per-request loading stages and error source; signature support, software fallback and checked DM mounts. | [Stages](patches/t68-teei-load-stages.patch) · [Source](patches/t75-teei-load-source.patch) · [Mount tests](scripts/qemu-dm-linear.py) |
 | **T89–T91 · `#87`** | Shared-memory offset and bounds checks. T91 still stopped at `post-fs-data`. | [Offset](patches/t89-teei-shm-offset.patch) · [Bounds](patches/t91-teei-shm-guards.patch) · [Init evidence](scripts/android-init-evidence.py) |
-| **T92 · `#88`** | Offline build: count activity on the shared TEE file-service channel. | [VFS checkpoints](patches/t92-teei-vfs-checkpoints.patch) · [Loader evidence](scripts/teei-load-evidence.py) |
+| **T92 · `#88`** | On hardware, the shared VFS channel was active. All 22 loader outcomes matched T91. | [VFS checkpoints](patches/t92-teei-vfs-checkpoints.patch) · [Loader evidence](scripts/teei-load-evidence.py) |
 
 ### Reproduce the checks offline
 
@@ -83,7 +85,7 @@ For the kernel delta, start with the **T67 TEEI 300 port**, not pristine ACK. Ap
 
 | Layer | Observed on hardware or in reproducible tests | Still unproven |
 |---|---|---|
-| Kernel and drivers | `#87` boots on the real device; platform clocks, power domains, storage, and TEEI enter the boot chain. | All vendor drivers running reliably long-term; complete peripherals. |
+| Kernel and drivers | `#88` boots on the real device; platform clocks, power domains, storage, and TEEI enter the boot chain. | All vendor drivers running reliably long-term; complete peripherals. |
 | Storage | Real eMMC HS200; GUID partitions; five read-only DM mappings for super; seven ext4 read-write mounts and fsck; F2FS `/data` mounted. | Unlocked user data or a usable user volume; original encryption and data integrity. |
 | SELinux and init | Real policy accepted and enforcing; actual init second stage, vendor self-tests, numerous service start requests, bootstrap/linkerconfig. | Every service healthy and resident; full Android `boot completed`. |
 | TEE and keys | TEEI firmware startup completes; the Keymaster 4.0 Beanpod dependency on TEE is identified; offline client and loader improvements pass regression. | All 22 load requests succeeding; working Keystore/Keymaster; usable CE keys. |
@@ -108,7 +110,7 @@ dandelion-6.12/
 
 | I want to understand… | Start here |
 |---|---|
-| **Latest hardware status** | [T91 hardware and T92 offline results](#latest-progress) · [Reproduce the checks](#reproduce-the-checks-offline) |
+| **Latest hardware status** | [T92 hardware and T91 comparison](#latest-progress) · [Reproduce the checks](#reproduce-the-checks-offline) |
 | **How TEE relates to Keymaster** | [Keymaster Beanpod's dependency on Microtrust TEE](docs/51-keymaster-beanpod-microtrust-tee-gap.md) · [T63 TEEI hardware report](docs/56-teei-t63-hardware.md) |
 | **How real Android init got here** | [T61p vendor services and daemons](docs/41-real-init-vendor-services-and-android-daemons.md) · [T61t seven mounts](docs/45-real-init-seven-partition-mounts-and-vold-signal6.md) · [T61z five read-only DM mappings](docs/50-five-active-readonly-dm-maps-and-keymaster-gap.md) |
 | **Offline tests and driver methods** | [T64/T64b TEE kernel client and loader](docs/57-teei-kernel-client-and-loader.md) · [T65 F2FS quota QEMU controls](docs/58-f2fs-quota-qemu.md) · [T66 PSI and legacy cgroups](docs/59-pressure-cgroups-qemu.md) |
@@ -124,10 +126,10 @@ Editorial rule: record raw observations before conclusions, and preserve correct
 ### 最新进展
 
 > [!IMPORTANT]
-> **Redmi 9A 实测：T91 · Linux 6.12 `#87` 到达 `post-fs-data`，Android 13 仍因 `init_user0` 退出 25 而停止。**<br>
-> T92 `#88` 增加诊断，目前只完成离线验证。尚未看到桌面或开机动画，**不是可日用的 ROM**。
+> **Redmi 9A 实测：T92 · Linux 6.12 `#88` 到达 `post-fs-data`，Android 13 仍因 `init_user0` 退出 25 而停止。**<br>
+> 22 项加载结果与 T91 `#87` 逐项一致。新增计数证明 TEE 文件服务通道有活动，不代表 Android 启动成功。尚未看到桌面或开机动画，**不是可日用的 ROM**。
 
-| 领域 | 真机证据 · T91，2026-12-21 |
+| 领域 | 真机证据 · T92，2026-12-21 |
 |---|---|
 | 存储 | 探针挂载了 5 个只读 `dm-linear` 设备，核验了 8 个分区别名。Android 以读写方式挂载 7 个 ext4 分区，挂载 F2FS `/data` 并识别出文件加密。 |
 | Android init | 诊断 PID 1 在子命名空间运行真实的第二阶段 init，SELinux 处于 enforcing。早、晚两轮挂载和 `perform_apex_config` 均成功。 |
@@ -135,12 +137,14 @@ Editorial rule: record raw observations before conclusions, and preserve correct
 | Microtrust TEE | `TEEI_BOOT_OK` 后，**16 个驱动请求和 5 个 TA 请求**在 `TEEC_OpenSession` 失败。第 22 项加入了内核列表，不代表服务已就绪。 |
 | 用户存储 | `enablefilecrypto` 退出 0。Keystore2 退出 1，`earlyBootEnded` 报 −129。`vold` 在 `init_user0` 期间报告版本不匹配，随后触发恢复重启请求。 |
 
-**本轮缩小了排查范围。** 21 次失败均为 `gp=0xffff0008`（`ITEM_NOT_FOUND`）、`origin=3`、`source=reply`。最后一次失败在 8.799 秒返回，IRQ 154 警告到 8.847 秒才在第 22 项期间出现。不能据此断言某个文件缺失，也不能认定这些失败导致了存储错误。T67 和 T91 都记录了 `wait_for_keymaster` 服务不存在，且在内核解锁标记前有两次 Keymaster 接口启动请求未匹配。这些时序不足以判定 HAL 最终是否注册。
+**加载停在哪里。** 21 次失败均为 `gp=0xffff0008`（`ITEM_NOT_FOUND`）、`origin=3`、`source=reply`。T92 最后一次失败在 8.728 秒返回，IRQ 154 警告到 8.774 秒才在第 22 项期间出现。T67、T91、T92 都记录了 `wait_for_keymaster` 服务不存在，且在内核解锁标记前有两次 Keymaster 接口启动请求未匹配。这些时序不足以判定 HAL 最终是否注册，也不能解释 `vold` 版本不匹配的根因。
 
-**T92 · 仅离线验证。** [VFS 补丁](patches/t92-teei-vfs-checkpoints.patch) 在加载前及每项结束后，记录通知、读、写、等待回复时被中断的次数。计数反映共享通道在各时间窗口的活动，不能归因到单个请求。新增探针不记录载荷、文件名或标识符。11 组模拟启动、32/64 位 TEEI 回声、Binder 和临时 F2FS 互读测试都没有调用手机的安全固件。
+**T92 · 共享文件服务通道。** [VFS 探针](patches/t92-teei-vfs-checkpoints.patch) 记录了 23 个检查点，整批共 **66 次通知、66 次读、66 次写，等待回复时被中断 0 次**。前三个计数在第 11 个窗口各增加 16 次，第 22 个窗口各增加 10 次，其余每个窗口各增加 2 次。耗时最长的请求从 T91 的第 15 项（167 毫秒）变为 T92 的第 11 项（166 毫秒）。其他客户端也能使用这个通道。计数排除了全程没有活动的情况，但不能证明文件查找成功，也不能确定具体文件或调用者。探针不记录载荷、文件名或标识符。
+
+**离线对照。** 11 组模拟启动、32/64 位 TEEI 回声、Binder 和临时 F2FS 互读测试独立于实机安全固件运行。
 
 > [!WARNING]
-> 真实 init 会读写挂载并检查文件系统，`fsck.f2fs` 更新了 userdata 超级块。经授权的 T91 实测只发出一次重启命令，手动回到 Recovery，保留 T91 测试 boot。recovery、vbmeta 和已检查的 super 表头摘要未变。boot 备份不能还原用户数据。**这里不提供刷机教程。**
+> 真实 init 以读写方式挂载分区。T91 记录了 `fsck.f2fs` 更新超级块，T92 日志未出现该记录，不代表 userdata 未被写入。每轮授权测试各发出一次重启命令，并手动回到 Recovery。当前保留 T92 诊断 boot，recovery、vbmeta 和 super 前 4 MiB 的摘要与测试前一致。boot 备份不能还原用户数据。**这里不提供刷机教程。**
 
 ### 当前边界
 
@@ -175,7 +179,7 @@ Editorial rule: record raw observations before conclusions, and preserve correct
 | **T67 · `#79`** | 修复空尾引用内部偏移；真机客户端初始化错误未重现。`/data` 挂载与部分 Android 初始化成功，但 TEE 加载不完整，用户存储初始化仍失败。 | [T67 实机](docs/60-t67-teei-empty-memref-hardware.md) |
 | **T68–T76** | 分项记录加载阶段和错误来源，启用签名支持、软件回退和经核验的 DM 挂载。 | [阶段](patches/t68-teei-load-stages.patch) · [来源](patches/t75-teei-load-source.patch) · [挂载测试](scripts/qemu-dm-linear.py) |
 | **T89–T91 · `#87`** | 修复共享内存偏移和范围检查。T91 实机仍停在 `post-fs-data`。 | [偏移](patches/t89-teei-shm-offset.patch) · [边界](patches/t91-teei-shm-guards.patch) · [启动取证](scripts/android-init-evidence.py) |
-| **T92 · `#88`** | 离线构建：统计 TEE 共享文件服务通道的活动。 | [VFS 检查点](patches/t92-teei-vfs-checkpoints.patch) · [加载取证](scripts/teei-load-evidence.py) |
+| **T92 · `#88`** | 实机确认共享 VFS 通道有活动，22 项加载结果与 T91 逐项一致。 | [VFS 检查点](patches/t92-teei-vfs-checkpoints.patch) · [加载取证](scripts/teei-load-evidence.py) |
 
 ### 离线复现
 
@@ -194,7 +198,7 @@ python3 -IB scripts/test-boot-verifiers.py
 
 | 层次 | 真机或可复现测试中观察到的结果 | 尚未证明 |
 |---|---|---|
-| 内核与驱动 | `#87` 在真实设备启动；平台时钟、电源域、存储和 TEEI 进入启动链。 | 所有 vendor 驱动可长期稳定运行；外设完整。 |
+| 内核与驱动 | `#88` 在真实设备启动；平台时钟、电源域、存储和 TEEI 进入启动链。 | 所有 vendor 驱动可长期稳定运行；外设完整。 |
 | 存储 | 真实 eMMC HS200；GUID 分区；super 五分区只读 DM；七个 ext4 读写挂载与 fsck；F2FS `/data` 挂载。 | 用户数据已解锁或可正常使用；原厂加密与数据完整。 |
 | SELinux 与 init | 真实策略被接受并 enforcing；真实 init 第二阶段、vendor 自检、多个服务启动请求、bootstrap/linkerconfig。 | 所有服务健康常驻；完整 Android `boot completed`。 |
 | TEE 与密钥 | TEEI 固件启动完成；Keymaster 4.0 Beanpod 对 TEE 的依赖已定位；离线客户端和加载器增强通过回归。 | 22 个加载请求全部成功；Keystore/Keymaster 正常工作；CE 密钥可用。 |
@@ -219,7 +223,7 @@ dandelion-6.12/
 
 | 想了解 | 推荐入口 |
 |---|---|
-| **最新实机状态** | [T91 真机与 T92 离线结果](#最新进展) · [离线复现](#离线复现) |
+| **最新实机状态** | [T92 真机与 T91 对照](#最新进展) · [离线复现](#离线复现) |
 | **TEE 与 Keymaster 为什么相关** | [Keymaster Beanpod 对 Microtrust TEE 的依赖](docs/51-keymaster-beanpod-microtrust-tee-gap.md) · [T63 TEEI 真机报告](docs/56-teei-t63-hardware.md) |
 | **Android init 如何走到今天** | [T61p 守护进程与服务](docs/41-real-init-vendor-services-and-android-daemons.md) · [T61t 七分区挂载](docs/45-real-init-seven-partition-mounts-and-vold-signal6.md) · [T61z 五张只读 DM 映射](docs/50-five-active-readonly-dm-maps-and-keymaster-gap.md) |
 | **离线测试与驱动方法** | [T64/T64b TEE 内核客户端与加载器](docs/57-teei-kernel-client-and-loader.md) · [T65 F2FS 配额 QEMU 对照](docs/58-f2fs-quota-qemu.md) · [T66 PSI 与旧版 cgroup](docs/59-pressure-cgroups-qemu.md) |
