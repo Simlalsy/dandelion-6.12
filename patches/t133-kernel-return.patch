@@ -1,0 +1,135 @@
+diff --git a/drivers/misc/Makefile b/drivers/misc/Makefile
+--- a/drivers/misc/Makefile
++++ b/drivers/misc/Makefile
+@@ -82,3 +82,4 @@
+ obj-y += bringup_ladder.o
+ 
+ obj-y += bringup_fdt_override.o
++obj-y += t133_return.o
+diff --git a/drivers/misc/t133_return.c b/drivers/misc/t133_return.c
+new file mode 100644
+index 000000000..d5da6ef6c
+--- /dev/null
++++ b/drivers/misc/t133_return.c
+@@ -0,0 +1,120 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * One-shot timer that restarts the kernel into recovery.
++ */
++
++#include <linux/atomic.h>
++#include <linux/fs.h>
++#include <linux/init.h>
++#include <linux/jiffies.h>
++#include <linux/kernel.h>
++#include <linux/miscdevice.h>
++#include <linux/module.h>
++#include <linux/reboot.h>
++#include <linux/uaccess.h>
++#include <linux/workqueue.h>
++
++#define T133_NAME		"t133_return"
++#define T133_MIN_MS		1000U
++#define T133_MAX_MS		120000U
++#define T133_INPUT_MAX		16
++
++static atomic_t t133_armed = ATOMIC_INIT(0);
++static unsigned int t133_timeout_ms;
++static void t133_return_workfn(struct work_struct *work);
++static DECLARE_DELAYED_WORK(t133_return_work, t133_return_workfn);
++
++static int t133_parse_timeout(const char __user *buf, size_t count,
++			      unsigned int *timeout_ms)
++{
++	char kbuf[T133_INPUT_MAX];
++	unsigned int value = 0;
++	size_t len = count;
++	size_t i;
++
++	if (!count || count >= sizeof(kbuf))
++		return -EINVAL;
++
++	if (copy_from_user(kbuf, buf, count))
++		return -EFAULT;
++
++	if (kbuf[count - 1] == '\n')
++		len--;
++	if (!len)
++		return -EINVAL;
++
++	for (i = 0; i < len; i++) {
++		unsigned int digit;
++
++		if (kbuf[i] < '0' || kbuf[i] > '9')
++			return -EINVAL;
++		digit = kbuf[i] - '0';
++		if (value > (T133_MAX_MS - digit) / 10)
++			return -EINVAL;
++		value = value * 10 + digit;
++	}
++
++	if (value < T133_MIN_MS || value > T133_MAX_MS)
++		return -EINVAL;
++
++	*timeout_ms = value;
++	return 0;
++}
++
++static ssize_t t133_return_write(struct file *file, const char __user *buf,
++				 size_t count, loff_t *ppos)
++{
++	unsigned int timeout_ms;
++	int ret;
++
++	ret = t133_parse_timeout(buf, count, &timeout_ms);
++	if (ret)
++		return ret;
++
++	if (atomic_cmpxchg(&t133_armed, 0, 1))
++		return -EBUSY;
++
++	t133_timeout_ms = timeout_ms;
++	schedule_delayed_work(&t133_return_work,
++			      msecs_to_jiffies(timeout_ms));
++	pr_info("T133: KERNEL_RETURN armed timeout_ms=%u\n", timeout_ms);
++
++	return count;
++}
++
++static void t133_return_workfn(struct work_struct *work)
++{
++	pr_emerg("T133: KERNEL_RETURN timeout_ms=%u\n", t133_timeout_ms);
++	kernel_restart("recovery");
++}
++
++static const struct file_operations t133_return_fops = {
++	.owner		= THIS_MODULE,
++	.write		= t133_return_write,
++};
++
++static struct miscdevice t133_return_misc = {
++	.minor		= MISC_DYNAMIC_MINOR,
++	.name		= T133_NAME,
++	.fops		= &t133_return_fops,
++	.mode		= 0600,
++};
++
++static int __init t133_return_init(void)
++{
++	int ret;
++
++	ret = misc_register(&t133_return_misc);
++	if (ret) {
++		pr_err("T133: KERNEL_RETURN failed to register /dev/%s: %d\n",
++		       T133_NAME, ret);
++		return ret;
++	}
++
++	pr_info("T133: KERNEL_RETURN ready at /dev/%s\n", T133_NAME);
++	return 0;
++}
++device_initcall(t133_return_init);
++
++MODULE_DESCRIPTION("One-shot kernel return-to-recovery timer");
++MODULE_LICENSE("GPL");
+\ No newline at end of file

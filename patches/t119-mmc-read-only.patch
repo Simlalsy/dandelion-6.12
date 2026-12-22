@@ -1,0 +1,29 @@
+diff --git a/drivers/mmc/core/block.c b/drivers/mmc/core/block.c
+--- a/drivers/mmc/core/block.c
++++ b/drivers/mmc/core/block.c
+@@ -2516,8 +2516,7 @@
+ 
+ static inline int mmc_blk_readonly(struct mmc_card *card)
+ {
+-	return mmc_card_readonly(card) ||
+-	       !(card->csd.cmdclass & CCC_BLOCK_WRITE);
++	return 1;
+ }
+ 
+ static struct mmc_blk_data *mmc_blk_alloc_req(struct mmc_card *card,
+diff --git a/drivers/mmc/core/queue.c b/drivers/mmc/core/queue.c
+--- a/drivers/mmc/core/queue.c
++++ b/drivers/mmc/core/queue.c
+@@ -244,6 +244,12 @@
+ 	bool get_card, cqe_retune_ok;
+ 	blk_status_t ret;
+ 
++	/* Disk read-only flags alone would not cover passthrough or discard. */
++	if (req_op(req) != REQ_OP_READ) {
++		pr_notice_once("T119: blocked non-read MMC request op=%u\n", req_op(req));
++		return BLK_STS_IOERR;
++	}
++
+ 	if (mmc_card_removed(mq->card)) {
+ 		req->rq_flags |= RQF_QUIET;
+ 		return BLK_STS_IOERR;
