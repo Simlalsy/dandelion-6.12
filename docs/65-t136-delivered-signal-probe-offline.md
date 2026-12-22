@@ -4,7 +4,7 @@
 
 ## English abstract
 
-T136 is an offline-only diagnostic kernel candidate that observes non-secret metadata when the kernel has selected a user-mode signal handler for the executable whose current basename is exactly `keystore2`. It does not alter signal semantics, keys, policy, COW, timing or uplink. The final #136 build passed a synthetic pure-RAM QEMU TCG matrix: an executable `/keystore2` logged SIGABRT and SIGUSR2 even after its task name changed, while `/init` disguised as `keystore2` and a default-handler SIGTERM produced no record. Those PIDs and signals are synthetic; this proves the handler-delivery metadata path works offline, not that real Android keystore2 triggered it or that the original fatal signal was found. No phone test, FBE repair or desktop occurred. Independent source/disassembly review found no must-fix blocker but is not hardware authorization.
+T136 is an offline-only diagnostic kernel candidate that observes non-secret metadata when the kernel has selected a user-mode signal handler for the executable whose current basename is exactly `keystore2`. It does not alter signal semantics, keys, policy, COW, timing or uplink. The final #136 build passed a synthetic pure-RAM QEMU TCG matrix: an executable `/keystore2` logged SIGABRT, a synchronous invalid-load SIGSEGV, and SIGUSR2 even after its task name changed, while `/init` disguised as `keystore2` and a default-handler SIGTERM produced no record. Those PIDs and signals are synthetic; this proves the handler-delivery metadata path works offline, not that real Android keystore2 triggered it or that the original fatal signal was found. No phone test, FBE repair or desktop occurred. Independent source/disassembly review found no must-fix blocker but is not hardware authorization.
 
 ## 1. 目的：补 T117 只看得到最终退出的缺口
 
@@ -39,12 +39,13 @@ T136 is an offline-only diagnostic kernel candidate that observes non-secret met
 
 ```text
 T136 sig id=191 tgid=54 tid=54 signo=6 code=-6 sender=54 handler=user
-T136 sig id=190 tgid=55 tid=55 signo=12 code=-6 sender=55 handler=user
+T136 sig id=190 tgid=55 tid=55 signo=11 code=1 sender=0 handler=user
+T136 sig id=189 tgid=56 tid=56 signo=12 code=-6 sender=56 handler=user
 T136TEST matrix PASS
 ```
 
-- **四组行为。** ① 合成 exe `/keystore2` 接收 `SIGABRT`（6）：记录 `code=-6` 的 `SI_TKILL` 风格来源编号，`handler=user`；测试确认 handler 代码实际执行并 `exit(77)`。② 同一 exe 仍被称为 `keystore2` 的进程，任务名经 `PR_SET_NAME` 改为 `not-ks2-worker` 后接收 `SIGUSR2`（12），仍按 exe 记录 `handler=user`，handler 同样执行 `exit(77)`，说明不是依赖 comm，也覆盖非致命信号类别。③ **反例：** exe `/init` 却把 comm 伪装为 `keystore2`，接收 `SIGUSR1` 后用户 handler 正常退出，但**没有 T136 行**，证明 comm 欺骗不能使探针误记。④ 默认无用户 handler 的 `SIGTERM` 正常终止子进程，但按最终设计不进入该观测钩点、不产生行。
-- **运行健康与验证边界。** 父进程核对 wait 状态后输出 `T136TEST matrix PASS`；QEMU 返回码 0，串口 17293 B、SHA-256 `1f4ee74ab38e058384e5e7a1b74c6306fd1143243215a21f019d7d776cbca074`，无 Kernel panic/Oops/BUG/WARNING。与 T135 合成回归中 `T135K` 零条不同，本次矩阵确实走了 T136 的已交付用户 handler 路径；但只是合成虚拟环境。
+- **五组行为。** ① 合成 exe `/keystore2` 接收主动 `SIGABRT`（6）：记录 `code=-6` 的 `SI_TKILL` 风格来源编号，`handler=user`；测试确认 handler 代码实际执行并 `exit(77)`。② 同一合成 exe 真正解引用空指针，触发同步数据故障 SIGSEGV（11）：记录 `code=1` 的 `SEGV_MAPERR` 风格来源码、`sender=0`、`handler=user`；handler 同样实际执行并 `exit(77)`。这验证同步故障来源元数据，不仅是主动 `tgkill` 情形。③ 同一 exe 仍被称为 `keystore2` 的进程，任务名经 `PR_SET_NAME` 改为 `not-ks2-worker` 后接收 `SIGUSR2`（12），仍按 exe 记录 `handler=user`，handler 同样执行 `exit(77)`，说明不是依赖 comm，也覆盖非致命信号类别。④ **反例：** exe `/init` 却把 comm 伪装为 `keystore2`，接收 `SIGUSR1` 后用户 handler 正常退出，但**没有 T136 行**，证明 comm 欺骗不能使探针误记。⑤ 默认无用户 handler 的 `SIGTERM` 正常终止子进程，但按最终设计不进入该观测钩点、不产生行。
+- **运行健康与验证边界。** 父进程核对 wait 状态后输出 `T136TEST matrix PASS`；QEMU 返回码 0，串口 17378 B、SHA-256 `1837e72a1764a1e6c62eb8b50d18850486b95c90e7a3f4cf0dc56e87b7383203`，无 Kernel panic/Oops/BUG/WARNING。与 T135 合成回归中 `T135K` 零条不同，本次矩阵确实走了 T136 的已交付用户 handler 路径；但只是合成虚拟环境。
 
 ## 5. 必须保留的解释限制与后续边界
 
