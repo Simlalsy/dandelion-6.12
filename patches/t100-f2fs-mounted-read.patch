@@ -1,0 +1,42 @@
+diff --git a/fs/f2fs/file.c b/fs/f2fs/file.c
+--- a/fs/f2fs/file.c
++++ b/fs/f2fs/file.c
+@@ -6,6 +6,7 @@
+  *             http://www.samsung.com/
+  */
+ #include <linux/fs.h>
++#include <linux/fs_struct.h>
+ #include <linux/f2fs_fs.h>
+ #include <linux/stat.h>
+ #include <linux/writeback.h>
+@@ -5278,11 +5279,12 @@ free_buf:
+ 
+ static noinline void t97_de_read(struct file *file, ssize_t ret)
+ {
+-	static const char prefix[] = "/misc/vold/user_keys/de/";
++	static const char prefix[] = "/data/misc/vold/user_keys/de/";
+ 	static atomic_t budget = ATOMIC_INIT(9);
+ 	char comm[TASK_COMM_LEN], buf[80];
+ 	const char *path, *leaf;
+ 	struct inode *inode;
++	struct path root;
+ 	loff_t size;
+ 	int left;
+ 
+@@ -5291,10 +5293,13 @@ static noinline void t97_de_read(struct file *file, ssize_t ret)
+ 	if (!uid_eq(current_euid(), GLOBAL_ROOT_UID))
+ 		return;
+ 	get_task_comm(comm, current->group_leader);
+-	if (strcmp(comm, "vold"))
++	if (strcmp(comm, "vold") || !current->fs || d_unlinked(file->f_path.dentry))
+ 		return;
+-	path = dentry_path_raw(file_dentry(file), buf, sizeof(buf));
+-	if (IS_ERR(path) || strncmp(path, prefix, sizeof(prefix) - 1))
++	/* Resolve bind mounts but reject descriptors outside the reader's root. */
++	get_fs_root(current->fs, &root);
++	path = __d_path(&file->f_path, &root, buf, sizeof(buf));
++	path_put(&root);
++	if (IS_ERR_OR_NULL(path) || strncmp(path, prefix, sizeof(prefix) - 1))
+ 		return;
+ 	path += sizeof(prefix) - 1;
+ 	leaf = path + strspn(path, "0123456789");

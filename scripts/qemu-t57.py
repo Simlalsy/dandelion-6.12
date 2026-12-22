@@ -98,13 +98,15 @@ def compile_guest_module(tmp, tree, source, name, *, kbuild=''):
     return ko
 
 
-def build_probe(tmp, headers, source, directories, files=(), defines=()):
+def build_probe(tmp, headers, source, directories, files=(), defines=(), *, exec_copy=None):
     elf = tmp / 'probe-init'
     compile_elf(elf, headers, source, defines)
     newc = runpy.run_path(str(Path(__file__).with_name('pack-miniuser-boot.py')))['newc_entry']
     cpio = b''.join(newc(i, name, 0o040755, 2) for i, name in enumerate(directories, 1))
     cpio += newc(len(directories) + 1, 'init', 0o100755, 1, elf.read_bytes())
-    for i, (name, blob) in enumerate(files, len(directories) + 2):
+    if exec_copy:
+        cpio += newc(len(directories) + 2, exec_copy, 0o100755, 1, elf.read_bytes())
+    for i, (name, blob) in enumerate(files, len(directories) + 2 + bool(exec_copy)):
         cpio += newc(i, name, 0o100400, 1, blob)
     return gzip.compress(cpio + newc(0, 'TRAILER!!!', 0, 1), mtime=0)
 

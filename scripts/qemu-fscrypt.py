@@ -30,7 +30,8 @@ def prepare_virt419(tmp, image, ramdisk):
                             '-initrd', 'virt419.cpio.gz', '-append', 'console=ttyAMA0 loglevel=8 panic=1']
 
 
-def run(tmp, cmd, disk, mode, implementation, *, subblock, guard=False):
+def run(tmp, cmd, disk, mode, implementation, *, subblock, guard=False, de_read=None, de_mapping=None,
+        de_io=False, v2_iv=None):
     _, flags = QUOTA['checkpoint'](disk)
     if flags & 0x800:
         raise ValueError('unexpected quota flag on fixture')
@@ -61,6 +62,38 @@ def run(tmp, cmd, disk, mode, implementation, *, subblock, guard=False):
     if not booted or any(x in log for x in T57['FATAL']) or records != expected:
         missing = 'Missing crypto API support' in log
         raise ValueError(f'{mode}: {records!r}, booted={booted}, missing implementation={missing}')
+    if de_read:
+        events = [s.split('T97:', 1)[1] for s in log.splitlines() if 'T97:' in s]
+        tagged = not guard and (mode[1] == 'I' or de_mapping == 'both')
+        sample = ' de-read size=one result=one encrypted=1'
+        layer = 'block' if mode[1] == 'I' else 'fs'
+        wanted = ([f'{sample} first={slot} layer={layer}' for slot in ('address', 'address', 'hole', 'reserved')]
+                  if de_mapping else [sample])
+        if de_io and tagged:
+            fmt = ('v1-4k' if de_read == 'v1' else 'v2-512' if subblock else
+                   f'v2-iv{v2_iv}-4k' if v2_iv else 'v2-4k')
+            pairs = []
+            for i, entry in enumerate(wanted):
+                base = f'{entry} format={fmt}'
+                cached = base + ' pre=ready io=none'
+                if i < 2:
+                    io_class = 'ctx-noprofile-ok' if layer == 'block' else 'noctx-ok'
+                    first = cached if mode[0] == 'W' else f'{base} pre=absent io={io_class}'
+                else:
+                    first = base + ' pre=absent io=none'
+                pairs.extend((first, cached))
+            wanted = pairs
+        if events != (wanted if tagged else []):
+            raise ValueError(f'{mode}: incorrect DE read categories')
+        if tagged:
+            prior = 'plain marker exact after rename with xattr' if subblock or de_read == 'v1' else 'v1 policy and data verified'
+            seen = [s.split('T74: ', 1)[1] if 'T74: ' in s else s.split('T97:', 1)[1]
+                    for s in log.splitlines() if 'T74: ' in s or 'T97:' in s]
+            point = expected.index(prior) + 1
+            if seen != expected[:point] + wanted + expected[point:]:
+                raise ValueError(f'{mode}: DE sample outside selected policy')
+        if 'user_keys' in log or '/misc/vold' in log:
+            raise ValueError(f'{mode}: unexpected path in guest output')
     if guard:
         print('PASS rejected wrong fixture tag, unchanged disk', flush=True)
         return
@@ -140,7 +173,24 @@ def main():
                     help='also read a checked copy of each clean synthetic writer disk')
     ap.add_argument('--v2-subblock', action='store_true',
                     help='test v2 alone with 512-byte data units across both backends (requires --inline)')
+    ap.add_argument('--de-read', choices=('v1', 'v2'),
+                    help='place a synthetic DE marker under the selected policy')
+    ap.add_argument('--de-mapping', choices=('inline', 'both'),
+                    help='exercise four marker shapes; require T102 on --inline or both images')
+    ap.add_argument('--v2-iv', choices=('32', '64'),
+                    help='exercise the standard IV_INO_LBLK flag for a 4 KiB v2 fixture')
+    ap.add_argument('--de-io', action='store_true', help='require T104 for each instrumented kernel and check cache rereads')
     args = ap.parse_args()
+    if args.de_io and not args.de_mapping:
+        ap.error('--de-io requires --de-mapping')
+    if args.de_mapping and not args.de_read:
+        ap.error('--de-mapping requires --de-read')
+    if args.de_mapping == 'both' and args.virt419:
+        ap.error('--virt419 lacks the T102 probe')
+    if args.v2_iv and (args.v2_subblock or args.de_read != 'v2'):
+        ap.error('--v2-iv requires --de-read v2 and default data units')
+    if args.de_read and (not args.inline or (args.v2_subblock and args.de_read == 'v1')):
+        ap.error('--de-read requires --inline and a policy enabled in the fixture')
     if args.virt419 and (not args.inline or not args.inline_embedded_dtb or args.v2_subblock):
         ap.error('--virt419 requires --inline and --inline-embedded-dtb, without --v2-subblock')
     if args.v2_subblock and not args.inline:
@@ -166,8 +216,19 @@ def main():
                 print('Image.gz', sha256(blob).hexdigest(), flush=True)
                 old = args.virt419 and not index
                 defines = ('VIRT419_CONSOLE',) if old else ('V2_SUBBLOCK',) if args.v2_subblock else ()
+                dirs = ('dev', 'sys', 'data')
+                if args.de_read:
+                    defines += ('DE_' + args.de_read.upper(),)
+                    dirs += ('system', 'system/bin')
+                if args.de_mapping:
+                    defines += ('DE_MAPPING=FSCRYPT_POLICY_' + args.de_read.upper(),)
+                if args.de_io:
+                    defines += ('DE_IO',)
+                if args.v2_iv:
+                    defines += ('V2_IV=FSCRYPT_POLICY_FLAG_IV_INO_LBLK_' + args.v2_iv,)
                 rd = T57['build_probe'](tmp, args.headers.resolve(), HERE / 'qemu-fscrypt-init.c',
-                                        ('dev', 'sys', 'mnt'), (*keys, ('mode', mode.encode())), defines=defines)
+                                        dirs, (*keys, ('mode', mode.encode())), defines=defines,
+                                        exec_copy='system/bin/vold' if args.de_read else None)
                 if old:
                     cmd = prepare_virt419(tmp, gzip.decompress(blob), rd)
                     impl = 'virt419-api'
@@ -175,14 +236,16 @@ def main():
                     cmd = T57['prepare_image'](tmp, QUOTA['VIRT'], gzip.decompress(blob), rd, 0x51b00000,
                                                T57['T39']['LK'], boards[index])
                     impl = 'fallback' if index and args.inline else 'crypto-api'
+                checks = dict(subblock=args.v2_subblock, de_read=args.de_read, de_mapping=args.de_mapping,
+                              de_io=args.de_io, v2_iv=args.v2_iv)
                 if not i and not j:
-                    run(tmp, cmd, disk, mode, impl, subblock=args.v2_subblock, guard=True)
-                run(tmp, cmd, disk, mode, impl, subblock=args.v2_subblock)
+                    run(tmp, cmd, disk, mode, impl, guard=True, **checks)
+                run(tmp, cmd, disk, mode, impl, **checks)
                 if args.fsck_copy and op == 'W':
                     copies = [checked_copy(disk, option) for option in ('-a', '-f')]
                 if args.fsck_copy and op == 'R':
                     for copy in copies:
-                        run(tmp, cmd, copy, mode, impl, subblock=args.v2_subblock)
+                        run(tmp, cmd, copy, mode, impl, **checks)
                         print('verified', copy.stem, 'markers, xattrs and multi-page contents', flush=True)
 
 

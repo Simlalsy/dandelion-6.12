@@ -1,0 +1,61 @@
+diff --git a/fs/f2fs/file.c b/fs/f2fs/file.c
+--- a/fs/f2fs/file.c
++++ b/fs/f2fs/file.c
+@@ -5276,10 +5276,48 @@ free_buf:
+ 	f2fs_putname(buf);
+ }
+ 
++static noinline void t97_de_read(struct file *file, ssize_t ret)
++{
++	static const char prefix[] = "/misc/vold/user_keys/de/";
++	static atomic_t budget = ATOMIC_INIT(9);
++	char comm[TASK_COMM_LEN], buf[80];
++	const char *path, *leaf;
++	struct inode *inode;
++	loff_t size;
++	int left;
++
++	if (ktime_get_boottime_seconds() >= 30 || !atomic_read(&budget))
++		return;
++	if (!uid_eq(current_euid(), GLOBAL_ROOT_UID))
++		return;
++	get_task_comm(comm, current->group_leader);
++	if (strcmp(comm, "vold"))
++		return;
++	path = dentry_path_raw(file_dentry(file), buf, sizeof(buf));
++	if (IS_ERR(path) || strncmp(path, prefix, sizeof(prefix) - 1))
++		return;
++	path += sizeof(prefix) - 1;
++	leaf = path + strspn(path, "0123456789");
++	if (leaf == path || strcmp(leaf, "/version"))
++		return;
++	left = atomic_dec_if_positive(&budget);
++	if (!left)
++		pr_notice("T97: de-read limit\n");
++	if (left <= 0)
++		return;
++	inode = file_inode(file);
++	size = i_size_read(inode);
++	pr_notice("T97: de-read size=%s result=%s encrypted=%d\n",
++		  !size ? "zero" : size == 1 ? "one" : "many",
++		  ret < 0 ? "error" : !ret ? "eof" : ret == 1 ? "one" : "many",
++		  !!IS_ENCRYPTED(inode));
++}
++
+ static ssize_t f2fs_file_read_iter(struct kiocb *iocb, struct iov_iter *to)
+ {
+ 	struct inode *inode = file_inode(iocb->ki_filp);
+ 	const loff_t pos = iocb->ki_pos;
++	const bool first = !pos && iov_iter_count(to) && is_sync_kiocb(iocb);
+ 	ssize_t ret;
+ 	bool dio;
+ 
+@@ -5308,6 +5346,8 @@ static ssize_t f2fs_file_read_iter(struct kiocb *iocb, struct iov_iter *to)
+ 	}
+ 	if (trace_f2fs_dataread_end_enabled())
+ 		trace_f2fs_dataread_end(inode, pos, ret);
++	if (first)
++		t97_de_read(iocb->ki_filp, ret);
+ 	return ret;
+ }
+ 

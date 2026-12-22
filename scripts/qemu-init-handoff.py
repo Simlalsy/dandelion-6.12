@@ -54,7 +54,21 @@ LATE_FAILURES = {
                     'fchmodat, AT_FDCWD, t61t_dirs[i].path, i == 5 ? 0700 : t61t_dirs[i].mode'),
     'init-noexec': ('exec-init', 'T61E: EXEC ret=-13', None, None),
 }
-FAULTS = (*T57['FATAL'], 'T72: reader mismatch', 'T72: alias mismatch', 'T61E: EXEC ret=', 'T62: STOP')
+DIAG_FAILURES = {
+    # CLONE_FS is incompatible with CLONE_NEWNS; exercise the real clone error path.
+    'diag-clone': ('T61E: CLONE mode=newns_newpid err=-22',
+                   'T61_SIGCHLD | T61_CLONE_NEWNS | T61_CLONE_NEWPID',
+                   'T61_SIGCHLD | T61_CLONE_NEWNS | T61_CLONE_NEWPID | 0x200L'),
+    'diag-pid': ('T61E: SKIP reason=not-pid1',
+                 'long pid = call(getpid, 0, 0, 0, 0, 0, 0);\n    put("<5>T61E: START pid=");',
+                 'long pid = 2;\n    put("<5>T61E: START pid=");'),
+    'diag-proc-detach': ('T61E: SKIP reason=proc-detach ret=-2',
+                         'umount2, "/proc", T61_MNT_DETACH', 'umount2, "/absent-proc", T61_MNT_DETACH'),
+    'diag-proc-mount': ('T61E: SKIP reason=proc-mount',
+                        'long m_proc = call(mount, "proc", "/proc"', 'long m_proc = call(mount, "proc", "/absent-proc"'),
+}
+FAULTS = (*T57['FATAL'], 'T72: reader mismatch', 'T72: alias mismatch', 'T61E: EXEC ret=', 'T62: STOP',
+          'T61E: CLONE mode=newns_only')
 
 
 def ordered(log, *markers):
@@ -97,6 +111,37 @@ def check_late_stop(log, case):
     return f'STOP {reason}; PID 1 heartbeat after {float(times[1]) - float(times[0]):.3f}s; no fallback/cleanup'
 
 
+def check_diagnostic_rejection(log, case):
+    marker = DIAG_FAILURES[case][0]
+    ordered(log, 'T76: BYNAME verified=8', 'T61I: MODE selinux_setup wait_rounds=230 timeout_ms=23000', marker)
+    for unwanted in ('T62: HANDOFF', 'T61E: EXEC', 'T61E: TIMEOUT', 'T61E: KILL', 'T61E: REAP',
+                     'T61H: MNT', 'T61J: MOUNT', READY, ALIVE):
+        if unwanted in log:
+            raise ValueError(f'continued after diagnostic isolation failure: {unwanted}')
+    pids = re.findall(r'T61E: CLONE mode=newns_newpid pid=(\d+)', log)
+    if case == 'diag-clone':
+        if pids or 'T61E: START' in log or 'T61E: WAIT' in log or log.count('T61E: CLONE mode=') != 1:
+            raise ValueError('retried or entered a child after failed clone')
+        done = 'T61E: CLONE failed=1 action=skip'
+    else:
+        if len(pids) != 1 or int(pids[0]) <= 1 or log.count('T61E: START') != 1:
+            raise ValueError('missing or ambiguous isolated child')
+        if case == 'diag-pid':
+            ordered(log, 'T61E: START pid=2 newpid=1 ', marker)
+            if 'T61E: CHROOT' in log:
+                raise ValueError('invalid PID entered chroot')
+        else:
+            ordered(log, 'T61E: START pid=1 newpid=1 ', 'T61E: CHROOT pid=1 ret=0', 'T61E: PRIVATE ret=0', marker)
+            if case == 'diag-proc-mount':
+                ordered(log, 'T61E: PROC umount=0 mount=-2', marker)
+            elif 'T61E: PROC umount=' in log:
+                raise ValueError('attempted proc mount after failed detach')
+        done = f'T61E: WAIT pid={pids[0]} exited=1 code=126 signal=0 '
+    ordered(log, marker, done, *(f'T57: STAGE t61_umount name={n} ret=0 ' for n in reversed(DM['NAMES'])),
+            *(f'T72: DM op=remove name={n} ret=0' for n in reversed(DM['NAMES'])), 'T57: HOLD pid=1', HOLD)
+    return 'diagnostic rejected; no fallback or init exec; roots and maps released'
+
+
 def check(log, case):
     error = fault(log, case)
     if error:
@@ -137,6 +182,10 @@ def check(log, case):
         return f'reaped code={code} signal={sig}; no handoff, mounts and maps released'
     ordered(log, 'T72: reader chroot five_ro=1 runtime=1 names=1', 'T61: WAIT pid=', 'exited=1 code=0 signal=0')
     namespaces = re.findall(r'T72: pid1 namespaces (\d+) (\d+)', log)
+    if case in DIAG_FAILURES:
+        if len(namespaces) != 1:
+            raise ValueError('unexpected reader execution after diagnostic failure')
+        return check_diagnostic_rejection(log, case)
     if case in LATE_FAILURES:
         if len(namespaces) != 1:
             raise ValueError('unexpected reader execution around late STOP')
@@ -227,9 +276,12 @@ def main():
         T57['compile_elf'](work / 'reader', headers, HERE / 'qemu-dm-reader.c', ('QEMU_INIT_HANDOFF',))
         reader = (work / 'reader').read_bytes()
         source = HERE / 'user-storage-init.c'
-        handoff = T57['build_probe'](work, headers, source, ('dev',), defines=FLAGS + ('T62_REAL_INIT_HANDOFF',))
-        diagnostic = T57['build_probe'](work, headers, source, ('dev',), defines=FLAGS + ('T61_DIAG_WINDOW_23S',))
-        cases = (*LATE_FAILURES, *TOYBOX_FAILURES, *MOUNT_FAILURES, 'handoff', 'wrong-tag', 'swapped-roles', 'diagnostic')
+        handoff_flags = FLAGS + ('T62_REAL_INIT_HANDOFF',)
+        diagnostic_flags = FLAGS + ('T61_DIAG_WINDOW_23S',)
+        handoff = T57['build_probe'](work, headers, source, ('dev',), defines=handoff_flags)
+        diagnostic = T57['build_probe'](work, headers, source, ('dev',), defines=diagnostic_flags)
+        cases = (*DIAG_FAILURES, *LATE_FAILURES, *TOYBOX_FAILURES, *MOUNT_FAILURES,
+                 'handoff', 'wrong-tag', 'swapped-roles', 'diagnostic')
         for case in cases:
             with tempfile.TemporaryDirectory(prefix=case + '-', dir=work) as path:
                 tmp = Path(path)
@@ -239,14 +291,19 @@ def main():
                 T57['make_disk'](tmp, head, layout, extra_partitions=roles,
                                  populate=lambda n, r: DM['populate'](n, r, reader, case))
                 rd = diagnostic if case == 'diagnostic' else handoff
-                if case in LATE_FAILURES and case != 'init-noexec':
-                    old, new = LATE_FAILURES[case][2:]
+                if case in DIAG_FAILURES or (case in LATE_FAILURES and case != 'init-noexec'):
+                    if case in DIAG_FAILURES:
+                        old, new = DIAG_FAILURES[case][1:]
+                        flags = diagnostic_flags
+                    else:
+                        old, new = LATE_FAILURES[case][2:]
+                        flags = handoff_flags
                     text = source.read_text()
                     if text.count(old) != 1:
                         raise ValueError(f'{case}: expected exactly one fault site')
                     fixture = work / (case + '.c')
                     fixture.write_text(text.replace(old, new, 1))
-                    rd = T57['build_probe'](work, headers, fixture, ('dev',), defines=FLAGS + ('T62_REAL_INIT_HANDOFF',))
+                    rd = T57['build_probe'](work, headers, fixture, ('dev',), defines=flags)
                 cmd = T57['prepare_image'](tmp, DM['MACHINE'], image, rd, 0x51b00000,
                                            T57['T39']['LK'], args.embedded_dtb)
                 tag = 'unexpected' if case == 'wrong-tag' else 't76-super-fixture'

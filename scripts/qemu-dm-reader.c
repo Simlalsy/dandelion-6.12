@@ -1,7 +1,22 @@
 // SPDX-License-Identifier: GPL-2.0
 #include <linux/errno.h>
 #include <linux/stat.h>
+#ifdef QEMU_DE_FDS
+static char *decimal(char *p, unsigned long n)
+#else
+static char *decimal(char *p, unsigned int n)
+#endif
+{
+    if (n >= 10) p = decimal(p, n / 10);
+    *p++ = '0' + n % 10;
+    return p;
+}
+
+#ifdef QEMU_DE_HANDOFF
+#include "qemu-de-mount-init.c"
+#else
 #include "qemu-probe.h"
+#endif
 
 #define say(s) call(write, 2, "<5>T72: " s "\n", sizeof("<5>T72: " s "\n") - 1, 0, 0)
 #define open(path, flags) call(openat, AT_FDCWD, path, flags | O_NOFOLLOW, 0, 0)
@@ -17,13 +32,6 @@ static int contains(const char *path, const char *name)
     for (long i = 0; i < n - 1; i++)
         if (!name[i] || data[i] != name[i]) return 0;
     return !name[n - 1];
-}
-
-static char *decimal(char *p, unsigned int n)
-{
-    if (n >= 10) p = decimal(p, n / 10);
-    *p++ = '0' + n % 10;
-    return p;
 }
 
 static int check(const char *path, const char *name)
@@ -89,13 +97,39 @@ static int init_arguments(void)
 }
 #endif
 
+#ifdef QEMU_DE_FDS
+static void enter_second_stage(void)
+{
+    require(fixture_present("t76-super-fixture") && aliases(), "reexec fixture");
+    if (init_arguments()) {
+        check_fds(0, 1);
+        mark("reexec pid=1 from=selinux_setup");
+        const char *argv[] = {"init", "second_stage", 0};
+        call(execve, "/system/bin/init", argv, 0, 0, 0);
+        finish(127);
+    }
+    static const char expected[] = "init\0second_stage";
+    char args[32];
+    require(read_file("/proc/1/cmdline", args, sizeof(args)) == sizeof(expected) &&
+            same(args, expected, sizeof(expected)), "second stage argv");
+    mark("reexec pid=1 entered=second_stage");
+    check_fds(0, 1);
+}
+#endif
+
 void _start(void)
 {
     int inner = call(getpid, 0, 0, 0, 0, 0) == 1;
+#ifdef QEMU_DE_HANDOFF
+    if (!inner && is_vold_reader()) service_reader();
+#endif
     int ok = check("/fixture", "system") && check("/vendor/fixture", "vendor") &&
              check("/product/fixture", "product") && check("/odm/fixture", "odm") &&
              check("/system_ext/fixture", "system_ext") &&
              check("/apex/com.android.runtime/fixture", "system");
+#ifdef QEMU_DE_FDS
+    if (inner && ok) enter_second_stage();
+#endif
     if (inner && !aliases()) {
         say("alias mismatch");
         ok = 0;
@@ -103,7 +137,11 @@ void _start(void)
         say("aliases verified=8");
     }
 #ifdef QEMU_INIT_HANDOFF
+#ifdef QEMU_DE_FDS
+    if (!report_namespaces() || (!inner && call(getppid, 0, 0, 0, 0, 0) != 1)) ok = 0;
+#else
     if (!report_namespaces() || (inner ? !init_arguments() : call(getppid, 0, 0, 0, 0, 0) != 1)) ok = 0;
+#endif
 #endif
     if (!ok) say("reader mismatch");
     else if (inner) say("reader pid1 five_ro=1 runtime=1 names=1");
@@ -120,9 +158,17 @@ void _start(void)
         for (;;) call(nanosleep, &wait, 0, 0, 0, 0);
     }
     if (inner && ok) {
+#ifdef QEMU_DE_HANDOFF
+        handoff_data();
+#endif
         struct __kernel_timespec wait = {30, 0};
         if (!call(nanosleep, &wait, 0, 0, 0, 0) && report_namespaces() && aliases()) {
+#ifdef QEMU_DE_FDS
+            check_fds(0, 1);
+            say("resident pid=1 argv=second_stage elapsed_s=30");
+#else
             say("resident pid=1 argv=selinux_setup elapsed_s=30");
+#endif
             for (;;) call(nanosleep, &wait, 0, 0, 0, 0);
         }
         say("reader mismatch");

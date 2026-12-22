@@ -2203,6 +2203,12 @@ static __attribute__((noreturn)) void t61_init_child(void)
     put(" dup2=");
     number(dup_err);
     send();
+#ifndef T62_REAL_INIT_HANDOFF
+    if (pid != 1) {
+        put("<5>T61E: SKIP reason=not-pid1"); send();
+        t61_init_fail("not-pid1", 126);
+    }
+#endif
     long ret = call(chroot, "/newroot", 0, 0, 0, 0, 0);
     put("<5>T61E: CHROOT pid=");
     number(pid);
@@ -2310,6 +2316,12 @@ static __attribute__((noreturn)) void t61_init_child(void)
     send();
 #endif
     long u_proc = call(umount2, "/proc", T61_MNT_DETACH, 0, 0, 0, 0);
+#ifndef T62_REAL_INIT_HANDOFF
+    if (u_proc) {
+        put("<5>T61E: SKIP reason=proc-detach ret="); number(u_proc); send();
+        t61_init_fail("proc-detach", 126);
+    }
+#endif
     long m_proc = call(mount, "proc", "/proc", "proc",
                        MS_NOSUID | MS_NODEV | MS_NOEXEC, 0, 0);
     put("<5>T61E: PROC umount=");
@@ -2317,6 +2329,12 @@ static __attribute__((noreturn)) void t61_init_child(void)
     put(" mount=");
     number(m_proc);
     send();
+#ifndef T62_REAL_INIT_HANDOFF
+    if (m_proc) {
+        put("<5>T61E: SKIP reason=proc-mount"); send();
+        t61_init_fail("proc-mount", 126);
+    }
+#endif
 #ifdef T61_INIT_MNT_TMPFS
     long m_mnt = call(mount, "tmpfs", "/mnt", "tmpfs",
                       MS_NOEXEC | MS_NOSUID | MS_NODEV,
@@ -2536,31 +2554,16 @@ static void t61_probe_init_child(void)
         put("<5>T61E: CLONE mode=newns_newpid err=");
         number(pid);
         send();
-        t61_init_newpid_flag = 0;
-        pid = t61_raw_clone_ns(t61_init_child, (void *)top, T61_SIGCHLD | T61_CLONE_NEWNS);
-        if (pid == 0) {
-            t61_init_child();
-            __builtin_unreachable();
-        }
-        if (pid < 0) {
-            put("<5>T61E: CLONE mode=newns_only err=");
-            number(pid);
-            send();
-            put("<5>T61E: CLONE failed=1 action=skip");
-            send();
+        put("<5>T61E: CLONE failed=1 action=skip");
+        send();
 #ifdef T61_DIAG_STATUS
-            t61_diag_comm_raw('C', pid);
+        t61_diag_comm_raw('C', pid);
 #endif
-            return;
-        }
-        put("<5>T61E: CLONE mode=newns_only fallback=1 pid=");
-        number(pid);
-        send();
-    } else {
-        put("<5>T61E: CLONE mode=newns_newpid pid=");
-        number(pid);
-        send();
+        return;
     }
+    put("<5>T61E: CLONE mode=newns_newpid pid=");
+    number(pid);
+    send();
     int status = 0;
     long waited_ms = 0;
     for (;;) {

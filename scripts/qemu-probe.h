@@ -7,6 +7,7 @@
 #endif
 #include <linux/fcntl.h>
 #include <linux/mount.h>
+#include <linux/prctl.h>
 #include <linux/reboot.h>
 #include <linux/time_types.h>
 
@@ -85,6 +86,21 @@ static inline int fixture_present(const char *expected)
         call(nanosleep, &wait, 0, 0, 0, 0);
     }
     return 0;
+}
+
+static inline int is_vold_reader(void)
+{
+    char name[16];
+    if (call(prctl, PR_GET_NAME, name, 0, 0, 0)) return 0;
+    for (unsigned i = 0; i < sizeof("vold"); i++)
+        if (name[i] != "vold"[i]) return 0;
+    return 1;
+}
+
+static inline long exec_vold_reader(void)
+{
+    const char *argv[] = {"/system/bin/vold", 0};
+    return call(execve, argv[0], argv, 0, 0, 0);
 }
 
 static inline void poweroff(void)

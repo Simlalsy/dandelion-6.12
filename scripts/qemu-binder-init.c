@@ -2,12 +2,16 @@
 #define PROBE "T70"
 #include <linux/sched.h>
 #include <linux/fs.h>
+#include <linux/prctl.h>
+#include <linux/wait.h>
 #include "qemu-binder.h"
 
-enum { BASELINE, NESTED, UNREGISTERED };
+enum { BASELINE, NESTED, UNREGISTERED, THREAD_EXIT };
 #ifndef PROBE_CASE
 #define PROBE_CASE BASELINE
 #endif
+
+static const int nested = PROBE_CASE == NESTED || PROBE_CASE == THREAD_EXIT;
 
 struct identity {
     int local, global;
@@ -34,7 +38,7 @@ static int number(const char **cursor)
 static struct identity identify(void)
 {
     int local = call(getpid, 0, 0, 0, 0, 0);
-    if (PROBE_CASE != NESTED) return (struct identity){local, local};
+    if (!nested) return (struct identity){local, local};
     char buf[4096];
     int fd = open("/proc/self/status", O_RDONLY | O_CLOEXEC);
     if (fd < 0) fail();
@@ -65,10 +69,14 @@ static void check_global_pair(int fd, int server, int client)
             if (released || number(&p) != server || !take(&p, ":") || number(&p) != server ||
                 !take(&p, " transaction ")) fail();
             released = number(&p);
-            if (!take(&p, " in, still active\n")) fail();
+            if (!take(&p, " in, still active")) fail();
+            if (*p != '\n' && !take(&p, " t98_ks2=0") && !take(&p, " t98_ks2=1")) fail();
+            if (*p != '\n' || p[1]) fail();
         } else if (take(&p, ";binder: send failed reply for transaction ")) {
             if (!released || replied || number(&p) != released || !take(&p, " to ") ||
-                number(&p) != client || !take(&p, ":") || number(&p) != client || *p != '\n') fail();
+                number(&p) != client || !take(&p, ":") || number(&p) != client) fail();
+            if (*p != '\n' && !take(&p, " t98_vold=0") && !take(&p, " t98_vold=1")) fail();
+            if (*p != '\n' || p[1]) fail();
             replied = 1;
         }
     }
@@ -95,9 +103,23 @@ static void receive(int fd, __u32 expected, __u32 value, int sender)
     release_transaction(fd, tx.data.ptr.buffer);
 }
 
+static int open_binder(int server)
+{
+#ifdef SERVER_COMM
+    if (call(prctl, PR_SET_NAME, server ? SERVER_COMM : CLIENT_COMM, 0, 0, 0)) fail();
+#else
+    (void)server;
+#endif
+    int fd = connect();
+#ifdef RENAME_AFTER_OPEN
+    if (call(prctl, PR_SET_NAME, server ? AFTER_SERVER : AFTER_CLIENT, 0, 0, 0)) fail();
+#endif
+    return fd;
+}
+
 static __attribute__((noreturn)) void service(int ready, int client)
 {
-    int fd = connect();
+    int fd = open_binder(1);
     if (PROBE_CASE == UNREGISTERED) {
         say("server exiting before registration");
         call(exit, 1, 0, 0, 0, 0);
@@ -113,6 +135,18 @@ static __attribute__((noreturn)) void service(int ready, int client)
     receive(fd, BR_TRANSACTION, 10, client);
     send_int(fd, BC_REPLY, 11);
     receive(fd, BR_TRANSACTION, 12, client);
+    if (PROBE_CASE == THREAD_EXIT) {
+        say("server received second request; releasing Binder thread");
+        if (ioctl(fd, BINDER_THREAD_EXIT, 0)) fail();
+        send_command(fd, &enter, sizeof(enter));
+        receive(fd, BR_TRANSACTION, 13, client);
+        send_int(fd, BC_REPLY, 14);
+        receive(fd, BR_TRANSACTION, 15, client);
+        send_int(fd, BC_REPLY, 16);
+        disconnect(fd);
+        call(exit, 0, 0, 0, 0, 0);
+        __builtin_unreachable();
+    }
     say("server received second request; exiting before reply");
     call(exit, 1, 0, 0, 0, 0);
     __builtin_unreachable();
@@ -149,22 +183,41 @@ static void run(void)
         return;
     }
     if (n != sizeof(server) || server.local != child || server.global == client.global) fail();
-    int fd = connect();
+    int fd = open_binder(0);
     send_int(fd, BC_TRANSACTION, 10);
     receive(fd, BR_REPLY, 11, 0);
     say("v8 normal=BR_REPLY");
+#ifdef EXPIRE_HINTS
+    struct __kernel_timespec wait = {31, 0};
+    if (call(nanosleep, &wait, 0, 0, 0, 0)) fail();
+#endif
     int events = -1;
-    if (PROBE_CASE == NESTED) {
+    if (nested) {
         events = open("/dev/kmsg", O_RDONLY | O_NONBLOCK | O_CLOEXEC);
         if (events < 0 || call(lseek, events, 0, SEEK_END, 0, 0) < 0) fail();
     }
     send_int(fd, BC_TRANSACTION, 12);
     receive(fd, BR_DEAD_REPLY, 0, 0);
-    expect_exit(1);
-    if (PROBE_CASE == NESTED) check_global_pair(events, server.global, client.global);
+    if (PROBE_CASE == THREAD_EXIT) {
+        int status;
+        if (call(wait4, child, &status, WNOHANG, 0, 0)) fail();
+        check_global_pair(events, server.global, client.global);
+        say("inflight=BR_DEAD_REPLY WNOHANG=alive");
+        send_int(fd, BC_TRANSACTION, 13);
+        receive(fd, BR_REPLY, 14, 0);
+        if (call(wait4, child, &status, WNOHANG, 0, 0)) fail();
+        say("same-fd=BR_REPLY WNOHANG=alive");
+        send_int(fd, BC_TRANSACTION, 15);
+        receive(fd, BR_REPLY, 16, 0);
+        expect_exit(0);
+        say("finish=BR_REPLY server_exit=0");
+    } else {
+        expect_exit(1);
+        if (nested) check_global_pair(events, server.global, client.global);
+        say("inflight=BR_DEAD_REPLY server_exit=1");
+    }
     disconnect(fd);
-    say("inflight=BR_DEAD_REPLY server_exit=1");
-    if (PROBE_CASE == NESTED) say("NSpid verified; sender=local release=global reply=global");
+    if (nested) say("NSpid verified; sender=local release=global reply=global");
 }
 
 void _start(void)
@@ -173,7 +226,7 @@ void _start(void)
     call(mount, "devtmpfs", "/dev", "devtmpfs", 0, 0);
     logfd = open("/dev/kmsg", O_WRONLY);
     if (call(mount, "binder", "/ipc", "binder", MS_NOSUID | MS_NOEXEC, 0)) fail();
-    if (PROBE_CASE == NESTED) {
+    if (nested) {
         // The outer procfs exposes both namespace levels in NSpid.
         if (call(mount, "proc", "/proc", "proc", MS_RDONLY | MS_NOSUID | MS_NODEV | MS_NOEXEC, 0)) fail();
         child = call(clone, CLONE_NEWPID | SIGCHLD, 0, 0, 0, 0);

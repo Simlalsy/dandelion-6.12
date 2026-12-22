@@ -1,0 +1,71 @@
+diff --git a/fs/f2fs/file.c b/fs/f2fs/file.c
+--- a/fs/f2fs/file.c
++++ b/fs/f2fs/file.c
+@@ -7,6 +7,7 @@
+  */
+ #include <linux/fs.h>
+ #include <linux/fs_struct.h>
++#include <linux/mm.h>
+ #include <linux/f2fs_fs.h>
+ #include <linux/stat.h>
+ #include <linux/writeback.h>
+@@ -5281,7 +5282,9 @@
+ {
+ 	static const char prefix[] = "/data/misc/vold/user_keys/de/";
+ 	static atomic_t budget = ATOMIC_INIT(9);
+-	char comm[TASK_COMM_LEN], buf[80];
++	char buf[80];
++	struct file *exe;
++	bool match;
+ 	const char *path, *leaf;
+ 	struct inode *inode;
+ 	struct path root;
+@@ -5292,30 +5295,42 @@
+ 		return;
+ 	if (!uid_eq(current_euid(), GLOBAL_ROOT_UID))
+ 		return;
+-	get_task_comm(comm, current->group_leader);
+-	if (strcmp(comm, "vold") || !current->fs || d_unlinked(file->f_path.dentry))
++	if (!current->fs || d_unlinked(file->f_path.dentry))
+ 		return;
+ 	/* Resolve bind mounts but reject descriptors outside the reader's root. */
+ 	get_fs_root(current->fs, &root);
+ 	path = __d_path(&file->f_path, &root, buf, sizeof(buf));
+-	path_put(&root);
+ 	if (IS_ERR_OR_NULL(path) || strncmp(path, prefix, sizeof(prefix) - 1))
+-		return;
++		goto out;
+ 	path += sizeof(prefix) - 1;
+ 	leaf = path + strspn(path, "0123456789");
+ 	if (leaf == path || strcmp(leaf, "/version"))
+-		return;
++		goto out;
++
++	/* Binder can rename the vold group leader after service publication. */
++	exe = get_task_exe_file(current);
++	if (!exe)
++		goto out;
++	path = __d_path(&exe->f_path, &root, buf, sizeof(buf));
++	match = !IS_ERR_OR_NULL(path) && !strcmp(path, "/system/bin/vold") &&
++		!d_unlinked(exe->f_path.dentry);
++	fput(exe);
++	if (!match)
++		goto out;
++
+ 	left = atomic_dec_if_positive(&budget);
+ 	if (!left)
+ 		pr_notice("T97: de-read limit\n");
+ 	if (left <= 0)
+-		return;
++		goto out;
+ 	inode = file_inode(file);
+ 	size = i_size_read(inode);
+ 	pr_notice("T97: de-read size=%s result=%s encrypted=%d\n",
+ 		  !size ? "zero" : size == 1 ? "one" : "many",
+ 		  ret < 0 ? "error" : !ret ? "eof" : ret == 1 ? "one" : "many",
+ 		  !!IS_ENCRYPTED(inode));
++out:
++	path_put(&root);
+ }
+ 
+ static ssize_t f2fs_file_read_iter(struct kiocb *iocb, struct iov_iter *to)

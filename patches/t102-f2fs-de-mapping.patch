@@ -1,0 +1,55 @@
+diff --git a/fs/f2fs/file.c b/fs/f2fs/file.c
+--- a/fs/f2fs/file.c
++++ b/fs/f2fs/file.c
+@@ -5278,6 +5278,36 @@ free_buf:
+ 	f2fs_putname(buf);
+ }
+ 
++static const char *t102_first_slot(struct inode *inode)
++{
++	struct f2fs_sb_info *sbi = F2FS_I_SB(inode);
++	const char *slot = "unknown";
++	struct folio *folio;
++	block_t addr;
++
++	/* Sample cached metadata only: no node read, allocation or lock wait. */
++	folio = __filemap_get_folio(NODE_MAPPING(sbi), inode->i_ino,
++				    FGP_LOCK | FGP_NOWAIT, 0);
++	if (IS_ERR(folio))
++		return slot;
++	if (!folio_test_uptodate(folio) || !IS_INODE(&folio->page) ||
++	    nid_of_node(&folio->page) != inode->i_ino ||
++	    f2fs_has_inline_data(inode) || f2fs_compressed_file(inode))
++		goto out;
++
++	addr = data_blkaddr(inode, &folio->page, 0);
++	if (addr == NULL_ADDR)
++		slot = "hole";
++	else if (addr == NEW_ADDR)
++		slot = "reserved";
++	else if (__is_valid_data_blkaddr(addr) &&
++		 addr >= MAIN_BLKADDR(sbi) && addr < MAX_BLKADDR(sbi))
++		slot = "address";
++out:
++	f2fs_folio_put(folio, true);
++	return slot;
++}
++
+ static noinline void t97_de_read(struct file *file, ssize_t ret)
+ {
+ 	static const char prefix[] = "/data/misc/vold/user_keys/de/";
+@@ -5325,6 +5355,14 @@ static noinline void t97_de_read(struct file *file, ssize_t ret)
+ 		goto out;
+ 	inode = file_inode(file);
+ 	size = i_size_read(inode);
++	if (size == 1 && ret == 1 && IS_ENCRYPTED(inode)) {
++		const char *layer = !fscrypt_has_encryption_key(inode) ? "unknown" :
++			fscrypt_inode_uses_inline_crypto(inode) ? "block" : "fs";
++
++		pr_notice("T97: de-read size=one result=one encrypted=1 first=%s layer=%s\n",
++			  t102_first_slot(inode), layer);
++		goto out;
++	}
+ 	pr_notice("T97: de-read size=%s result=%s encrypted=%d\n",
+ 		  !size ? "zero" : size == 1 ? "one" : "many",
+ 		  ret < 0 ? "error" : !ret ? "eof" : ret == 1 ? "one" : "many",

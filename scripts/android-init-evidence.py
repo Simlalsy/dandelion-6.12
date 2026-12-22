@@ -6,6 +6,8 @@ import re
 import runpy
 from pathlib import Path
 
+de_window = runpy.run_path(str(Path(__file__).with_name('de-read-evidence.py')))['de_window']
+
 BOOT = re.compile(rb'^\[ *0\.000000\] Booting Linux on physical CPU 0x[0-9a-f]+ \[0x[0-9a-f]+\]\r?$', re.M)
 LINE = re.compile(rb'\[ *(\d{1,9})\.(\d{6})\] (.*)')
 BANNER = re.compile(rb'Linux version ((\d{1,2}\.\d{1,3}\.\d{1,4})\S*) .* #([1-9]\d{0,5})(?: .*)?')
@@ -57,20 +59,30 @@ def invalid(reason, conflict=False):
     return {'evidence': 'contradictory' if conflict else 'insufficient', 'reason': reason}
 
 
+RELEASE = re.compile(rb'binder: release [1-9]\d*:[1-9]\d* transaction ([1-9]\d*) in, still active(?: t98_ks2=([01]))?')
+REPLY = re.compile(rb'binder: send failed reply for transaction ([1-9]\d*) to [1-9]\d*:[1-9]\d*(?: t98_vold=([01]))?')
+
+
 def maintenance_window(lines, seen, values):
     if not {'maintenance_start', 'maintenance'} <= seen.keys():
         return None
     start, end = seen['maintenance_start'], seen['maintenance']
     period = lines[start + 1:end]
-    releases = [(i, m[1]) for i, line in enumerate(period)
-                if (m := re.fullmatch(rb'binder: release \d+:\d+ transaction (\d+) in, still active', line))]
-    replies = [(i, m[1]) for i, line in enumerate(period)
-               if (m := re.fullmatch(rb'binder: send failed reply for transaction (\d+) to \d+:\d+', line))]
+    releases = [(i, RELEASE.fullmatch(line)) for i, line in enumerate(period)
+                if line.startswith(b'binder: release ') and (b' in,' in line or b't98_' in line)]
+    replies = [(i, REPLY.fullmatch(line)) for i, line in enumerate(period)
+               if line.startswith(b'binder: send failed reply for transaction ')]
     pair = (len(releases) == len(replies) == 1 and releases[0][0] < replies[0][0]
-            and releases[0][1] == replies[0][1])
-    return {'vdc_exit': values['maintenance'], 'one_matched_inflight_release': pair,
-            'keystore2_exit_in_window': start < seen.get('keystore2', -1) < end,
-            'minus_129_in_window': start < seen.get('early_boot_ended_error', -1) < end}
+            and releases[0][1] is not None and replies[0][1] is not None
+            and releases[0][1][1] == replies[0][1][1])
+    result = {'vdc_exit': values['maintenance'], 'one_matched_inflight_release': pair,
+              'keystore2_exit_in_window': start < seen.get('keystore2', -1) < end,
+              'minus_129_in_window': start < seen.get('early_boot_ended_error', -1) < end}
+    if pair:
+        server, client = releases[0][1][2], replies[0][1][2]
+        if server is not None and client is not None:
+            result['opener_comm_matches'] = {'keystore2': server == b'1', 'vold': client == b'1'}
+    return result
 
 
 def keymaster_startup(lines):
@@ -199,7 +211,11 @@ def analyze(log, *, expected_build=None):
             return invalid('mixed_build', True)
         else:
             panic = 'outer_exit_sighup'
+    reads = de_window(lines, seen)
+    if reads is not None and reads['status'] == 'invalid':
+        return invalid('de_read_' + reads['reason'], True)
     return {
+        **({'de_read_window': reads} if reads is not None else {}),
         'evidence': 'insufficient' if missing else 'sufficient', 'missing': sorted(missing),
         'kernel': {'version': banner[2].decode(), 'build': int(banner[3]), 'panic': panic, 'fault': fault},
         'stage': phase, 'enforcing_seen': 'enforcing' in seen, 'dm_five_ro_seen': 'dm_five_ro' in seen,

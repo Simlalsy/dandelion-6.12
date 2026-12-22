@@ -1,0 +1,284 @@
+diff --git a/include/linux/fscrypt.h b/include/linux/fscrypt.h
+--- a/include/linux/fscrypt.h
++++ b/include/linux/fscrypt.h
+@@ -357,6 +357,7 @@
+ void fscrypt_free_bounce_page(struct page *bounce_page);
+ 
+ /* policy.c */
++const char *fscrypt_t104_format(const struct inode *inode);
+ int fscrypt_ioctl_set_policy(struct file *filp, const void __user *arg);
+ int fscrypt_ioctl_get_policy(struct file *filp, void __user *arg);
+ int fscrypt_ioctl_get_policy_ex(struct file *filp, void __user *arg);
+diff --git a/fs/crypto/policy.c b/fs/crypto/policy.c
+--- a/fs/crypto/policy.c
++++ b/fs/crypto/policy.c
+@@ -429,6 +429,33 @@
+ 	return -EINVAL;
+ }
+ 
++const char *fscrypt_t104_format(const struct inode *inode)
++{
++	const struct fscrypt_inode_info *ci = fscrypt_get_inode_info(inode);
++	const union fscrypt_policy *p;
++	u8 flags;
++
++	if (!ci)
++		return "unknown";
++	p = &ci->ci_policy;
++	if (fscrypt_policy_contents_mode(p) != FSCRYPT_MODE_AES_256_XTS)
++		return "other";
++	flags = fscrypt_policy_flags(p) & ~FSCRYPT_POLICY_FLAGS_PAD_MASK;
++	if (p->version == FSCRYPT_POLICY_V1)
++		return !flags && ci->ci_data_unit_bits == 12 ? "v1-4k" : "other";
++	if (ci->ci_data_unit_bits == 9 && !flags)
++		return "v2-512";
++	if (ci->ci_data_unit_bits != 12)
++		return "other";
++	if (!flags)
++		return "v2-4k";
++	if (flags == FSCRYPT_POLICY_FLAG_IV_INO_LBLK_32)
++		return "v2-iv32-4k";
++	if (flags == FSCRYPT_POLICY_FLAG_IV_INO_LBLK_64)
++		return "v2-iv64-4k";
++	return "other";
++}
++
+ /* Retrieve an inode's encryption policy */
+ static int fscrypt_get_policy(struct inode *inode, union fscrypt_policy *policy)
+ {
+diff --git a/fs/f2fs/f2fs.h b/fs/f2fs/f2fs.h
+--- a/fs/f2fs/f2fs.h
++++ b/fs/f2fs/f2fs.h
+@@ -4044,6 +4044,8 @@
+ /*
+  * data.c
+  */
++ssize_t f2fs_t104_read(struct kiocb *iocb, struct iov_iter *to,
++		       const char **pre, const char **io);
+ int __init f2fs_init_bioset(void);
+ void f2fs_destroy_bioset(void);
+ bool f2fs_is_cp_guaranteed(struct page *page);
+diff --git a/fs/f2fs/data.c b/fs/f2fs/data.c
+--- a/fs/f2fs/data.c
++++ b/fs/f2fs/data.c
+@@ -311,6 +311,91 @@
+ 	f2fs_verify_and_finish_bio(bio, true);
+ }
+ 
++/* One reader at a time; an unrelated completion must never see a caller's stack. */
++static DEFINE_SPINLOCK(t104_lock);
++static struct task_struct *t104_reader;
++static struct address_space *t104_mapping;
++static struct bio *t104_pending;
++static const char *t104_result;
++static const char *t104_success;
++
++ssize_t f2fs_t104_read(struct kiocb *iocb, struct iov_iter *to,
++		       const char **pre, const char **io)
++{
++	struct address_space *mapping = iocb->ki_filp->f_mapping;
++	struct folio *folio;
++	unsigned long flags;
++	ssize_t ret;
++
++	spin_lock_irqsave(&t104_lock, flags);
++	if (t104_reader) {
++		spin_unlock_irqrestore(&t104_lock, flags);
++		return filemap_read(iocb, to, 0);
++	}
++	t104_mapping = mapping;
++	t104_success = NULL;
++	t104_result = "none";
++	WRITE_ONCE(t104_reader, current);
++	spin_unlock_irqrestore(&t104_lock, flags);
++
++	folio = filemap_get_folio(mapping, 0);
++	if (!IS_ERR(folio)) {
++		*pre = folio_test_uptodate(folio) ? "ready" : "pending";
++		folio_put(folio);
++	} else if (PTR_ERR(folio) == -ENOENT) {
++		*pre = "absent";
++	}
++	ret = filemap_read(iocb, to, 0);
++
++	spin_lock_irqsave(&t104_lock, flags);
++	*io = t104_result;
++	WRITE_ONCE(t104_pending, NULL);
++	t104_mapping = NULL;
++	WRITE_ONCE(t104_reader, NULL);
++	spin_unlock_irqrestore(&t104_lock, flags);
++	return ret;
++}
++
++static void t104_submit(struct bio *bio)
++{
++	struct folio *folio;
++	unsigned long flags;
++
++	if (READ_ONCE(t104_reader) != current || !in_task() || !bio->bi_vcnt)
++		return;
++	folio = bio_first_folio_all(bio);
++	if (folio->index || folio->mapping != t104_mapping)
++		return;
++	spin_lock_irqsave(&t104_lock, flags);
++	if (t104_success || bio->bi_iter.bi_size != F2FS_BLKSIZE ||
++	    bio_first_bvec_all(bio)->bv_offset || bio_first_page_all(bio) != &folio->page) {
++		t104_result = "ambiguous";
++		t104_success = "ambiguous";
++		WRITE_ONCE(t104_pending, NULL);
++	} else {
++		t104_success = !bio_has_crypt_ctx(bio) ? "noctx-ok" :
++			bdev_get_queue(bio->bi_bdev)->crypto_profile ?
++			"ctx-profile-ok" : "ctx-noprofile-ok";
++		t104_result = "pending";
++		WRITE_ONCE(t104_pending, bio);
++	}
++	spin_unlock_irqrestore(&t104_lock, flags);
++}
++
++static void t104_complete(struct bio *bio)
++{
++	unsigned long flags;
++
++	if (READ_ONCE(t104_pending) != bio)
++		return;
++	spin_lock_irqsave(&t104_lock, flags);
++	if (t104_pending == bio) {
++		t104_result = bio->bi_status ? "error" : t104_success;
++		WRITE_ONCE(t104_pending, NULL);
++	}
++	spin_unlock_irqrestore(&t104_lock, flags);
++}
++
+ static void f2fs_read_end_io(struct bio *bio)
+ {
+ 	struct f2fs_sb_info *sbi = F2FS_P_SB(bio_first_page_all(bio));
+@@ -323,6 +408,7 @@
+ 	if (time_to_inject(sbi, FAULT_READ_IO))
+ 		bio->bi_status = BLK_STS_IOERR;
+ 
++	t104_complete(bio);
+ 	if (bio->bi_status) {
+ 		f2fs_finish_read_bio(bio, intask);
+ 		return;
+@@ -586,6 +672,8 @@
+ 
+ 	iostat_update_submit_ctx(bio, type);
+ 	trace_android_vh_f2fs_iostat_submit(sbi->sb, type, bio);
++	if (type == DATA && bio->bi_end_io == f2fs_read_end_io)
++		t104_submit(bio);
+ 	submit_bio(bio);
+ }
+ 
+diff --git a/fs/f2fs/file.c b/fs/f2fs/file.c
+--- a/fs/f2fs/file.c
++++ b/fs/f2fs/file.c
+@@ -5308,25 +5308,23 @@
+ 	return slot;
+ }
+ 
+-static noinline void t97_de_read(struct file *file, ssize_t ret)
++static atomic_t t97_budget = ATOMIC_INIT(9);
++
++static noinline bool t97_target(struct file *file)
+ {
+ 	static const char prefix[] = "/data/misc/vold/user_keys/de/";
+-	static atomic_t budget = ATOMIC_INIT(9);
+ 	char buf[80];
+ 	struct file *exe;
+-	bool match;
++	bool match = false;
+ 	const char *path, *leaf;
+-	struct inode *inode;
+ 	struct path root;
+-	loff_t size;
+-	int left;
+ 
+-	if (ktime_get_boottime_seconds() >= 30 || !atomic_read(&budget))
+-		return;
++	if (ktime_get_boottime_seconds() >= 30 || !atomic_read(&t97_budget))
++		return false;
+ 	if (!uid_eq(current_euid(), GLOBAL_ROOT_UID))
+-		return;
++		return false;
+ 	if (!current->fs || d_unlinked(file->f_path.dentry))
+-		return;
++		return false;
+ 	/* Resolve bind mounts but reject descriptors outside the reader's root. */
+ 	get_fs_root(current->fs, &root);
+ 	path = __d_path(&file->f_path, &root, buf, sizeof(buf));
+@@ -5345,15 +5343,21 @@
+ 	match = !IS_ERR_OR_NULL(path) && !strcmp(path, "/system/bin/vold") &&
+ 		!d_unlinked(exe->f_path.dentry);
+ 	fput(exe);
+-	if (!match)
+-		goto out;
++out:
++	path_put(&root);
++	return match;
++}
++
++static noinline void t97_de_read(struct inode *inode, ssize_t ret,
++				const char *pre, const char *io)
++{
++	int left = atomic_dec_if_positive(&t97_budget);
++	loff_t size;
+ 
+-	left = atomic_dec_if_positive(&budget);
+ 	if (!left)
+ 		pr_notice("T97: de-read limit\n");
+ 	if (left <= 0)
+-		goto out;
+-	inode = file_inode(file);
++		return;
+ 	size = i_size_read(inode);
+ 	if (size == 1 && ret == 1 && IS_ENCRYPTED(inode)) {
+ 		const char *layer = !fscrypt_has_encryption_key(inode) ? "unknown" :
+@@ -5362,14 +5366,12 @@
+-		pr_notice("T97: de-read size=one result=one encrypted=1 first=%s layer=%s\n",
+-			  t102_first_slot(inode), layer);
+-		goto out;
++		pr_notice("T97: de-read size=one result=one encrypted=1 first=%s layer=%s format=%s pre=%s io=%s\n",
++			  t102_first_slot(inode), layer, fscrypt_t104_format(inode), pre, io);
++		return;
+ 	}
+ 	pr_notice("T97: de-read size=%s result=%s encrypted=%d\n",
+ 		  !size ? "zero" : size == 1 ? "one" : "many",
+ 		  ret < 0 ? "error" : !ret ? "eof" : ret == 1 ? "one" : "many",
+ 		  !!IS_ENCRYPTED(inode));
+-out:
+-	path_put(&root);
+ }
+ 
+ static ssize_t f2fs_file_read_iter(struct kiocb *iocb, struct iov_iter *to)
+ {
+@@ -5376,6 +5378,7 @@
+ 	struct inode *inode = file_inode(iocb->ki_filp);
+ 	const loff_t pos = iocb->ki_pos;
+ 	const bool first = !pos && iov_iter_count(to) && is_sync_kiocb(iocb);
++	const char *pre = "unknown", *io = "unknown";
+ 	ssize_t ret;
+ 	bool dio;
+ 
+@@ -5397,7 +5400,11 @@
+ 	if (dio) {
+ 		ret = f2fs_dio_read_iter(iocb, to);
+ 	} else {
+-		ret = filemap_read(iocb, to, 0);
++		if (first && IS_ENCRYPTED(inode) && i_size_read(inode) == 1 &&
++		    t97_target(iocb->ki_filp))
++			ret = f2fs_t104_read(iocb, to, &pre, &io);
++		else
++			ret = filemap_read(iocb, to, 0);
+ 		if (ret > 0)
+ 			f2fs_update_iostat(F2FS_I_SB(inode), inode,
+ 						APP_BUFFERED_READ_IO, ret);
+@@ -5405,6 +5412,6 @@
+ 	if (trace_f2fs_dataread_end_enabled())
+ 		trace_f2fs_dataread_end(inode, pos, ret);
+-	if (first)
+-		t97_de_read(iocb->ki_filp, ret);
++	if (first && t97_target(iocb->ki_filp))
++		t97_de_read(inode, ret, pre, io);
+ 	return ret;
+ }

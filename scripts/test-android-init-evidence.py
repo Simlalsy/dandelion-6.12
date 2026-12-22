@@ -194,6 +194,66 @@ class Evidence(unittest.TestCase):
         self.assertTrue(analyze(GOOD.replace(MISMATCH, b'vold: Version mismatch, expected 1 got '))[
             'version_mismatch_during_init_user0'])
 
+    def test_opener_comm_bits(self):
+        command = b'exec 77 (/system/bin/vdc keymaster earlyBootEnded)'
+        start = b"init: starting service '" + command + b"'..."
+        end = b"init: Service '" + command + b"' (pid 51) exited with status 0"
+        release = b'binder: release 502:388 transaction 7331 in, still active'
+        reply = b'binder: send failed reply for transaction 7331 to 377:378'
+        i = ROWS.index(b"init: Service 'keystore2' (pid 91234) exited with status 1")
+
+        def window(*events):
+            result = analyze(log(ROWS[:i] + [start, *events] + ROWS[i:i+2] + [end] + ROWS[i+2:]))
+            self.assertNotRegex(json.dumps(result), r'7331|502:388|377:378|PRIVATE|secret|t98_')
+            return result['early_boot_ended_window']
+
+        for server in (0, 1):
+            for client in (0, 1):
+                a = release + b' t98_ks2=%d' % server
+                b = reply + b' t98_vold=%d' % client
+                result = window(a, b)
+                self.assertTrue(result['one_matched_inflight_release'])
+                self.assertEqual(result['opener_comm_matches'],
+                                 {'keystore2': bool(server), 'vold': bool(client)})
+        for events in [(a, reply), (release, b), (release, reply)]:
+            result = window(*events)
+            self.assertTrue(result['one_matched_inflight_release'])
+            self.assertNotIn('opener_comm_matches', result)
+        for events in [(b, a), (a, a, b), (a, b, b), (a, b.replace(b'7331', b'7332')),
+                       (a, b + b' PRIVATE'), (a + b' PRIVATE', a, b), (a, b[:-1] + b'01'),
+                       (a.replace(b'in,', b'out,'), b), (a, b.replace(b'vold', b'ks2'))]:
+            result = window(*events)
+            self.assertFalse(result['one_matched_inflight_release'])
+            self.assertNotIn('opener_comm_matches', result)
+
+    def test_de_read_window(self):
+        event = b'T97: de-read size=one result=one encrypted=1'
+        i = ROWS.index(MISMATCH)
+        sample = log(ROWS[:i] + [event] + ROWS[i:])
+        rc, result = cli(sample)
+        self.assertEqual(rc, 0)
+        reads = result['de_read_window']
+        self.assertEqual((reads['inside'], reads['before_mismatch'], reads['after_mismatch']), (1, 1, 0))
+        self.assertNotRegex(json.dumps(result), r'secret|private|91234|92341|/|iS01')
+        self.assertNotIn('de_read_window', analyze(sample + GOOD))
+        mapped = sample.replace(event, event + b' first=address layer=block')
+        rc, result = cli(mapped)
+        self.assertEqual(rc, 0)
+        self.assertEqual(result['de_read_window']['classes'], [dict(reads['classes'][0], first='address', layer='block')])
+        self.assertNotRegex(json.dumps(result), r'secret|private|91234|92341|/|iS01')
+        observed = mapped.replace(b'layer=block', b'layer=block format=v1-4k pre=absent io=ctx-noprofile-ok')
+        rc, result = cli(observed)
+        self.assertEqual(rc, 0)
+        self.assertEqual(result['de_read_window']['classes'], [dict(reads['classes'][0], first='address',
+                         layer='block', format='v1-4k', pre='absent', io='ctx-noprofile-ok')])
+        self.assertEqual(analyze(observed.replace(b'pre=absent', b'pre=91234'))['reason'], 'de_read_malformed_record')
+        self.assertEqual(analyze(mapped.replace(b'first=address', b'first=91234'))['reason'], 'de_read_malformed_record')
+        self.assertEqual(analyze(sample.replace(event, event + b' PRIVATE')),
+                         {'evidence': 'contradictory', 'reason': 'de_read_malformed_record'})
+        self.assertEqual(analyze(sample.replace(b'92341', b'92342', 1))['reason'], 'mixed_service')
+        self.assertEqual(analyze(log(ROWS[:i] + [event]))['de_read_window']['status'], 'missing_window')
+        self.assertEqual(analyze(log(ROWS[:i] + [event] * 9 + ROWS[i:]))['reason'], 'de_read_sample_overflow')
+
     def test_outer_panic_and_faults(self):
         for marker in (b'BUG: genuine', b'Internal error: Oops'):
             rc, result = cli(log(ROWS[:-3] + [marker] + ROWS[-3:]))

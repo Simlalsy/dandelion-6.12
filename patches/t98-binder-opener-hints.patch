@@ -1,0 +1,89 @@
+diff --git a/drivers/android/binder_internal.h b/drivers/android/binder_internal.h
+--- a/drivers/android/binder_internal.h
++++ b/drivers/android/binder_internal.h
+@@ -509,6 +509,12 @@ struct binder_proc_wrap {
+ 		struct page **pages;
+ 		bool mapped;
+ 	} alloc;
++	enum {
++		T98_UNOBSERVED,
++		T98_OTHER,
++		T98_KEYSTORE2,
++		T98_VOLD,
++	} t98_opener;
+ };
+ 
+ static inline
+diff --git a/drivers/android/binder.c b/drivers/android/binder.c
+--- a/drivers/android/binder.c
++++ b/drivers/android/binder.c
+@@ -1882,6 +1882,19 @@ static void binder_free_transaction(struct binder_transaction *t)
+ 	binder_stats_deleted(BINDER_STAT_TRANSACTION);
+ }
+ 
++static const char *t98_opener_hint(struct binder_proc *proc, bool incoming)
++{
++	struct binder_proc_wrap *wrap = proc_wrapper(proc);
++
++	if (wrap->t98_opener == T98_UNOBSERVED ||
++	    ktime_get_boottime_seconds() >= 30)
++		return "";
++	if (incoming)
++		return wrap->t98_opener == T98_KEYSTORE2 ?
++			" t98_ks2=1" : " t98_ks2=0";
++	return wrap->t98_opener == T98_VOLD ? " t98_vold=1" : " t98_vold=0";
++}
++
+ static void binder_send_failed_reply(struct binder_transaction *t,
+ 				     uint32_t error_code)
+ {
+@@ -1893,10 +1906,12 @@ static void binder_send_failed_reply(struct binder_transaction *t,
+ 		target_thread = binder_get_txn_from_and_acq_inner(t);
+ 		if (target_thread) {
+ 			binder_debug(BINDER_DEBUG_FAILED_TRANSACTION,
+-				     "send failed reply for transaction %d to %d:%d\n",
++				     "send failed reply for transaction %d to %d:%d%s\n",
+ 				      t->debug_id,
+ 				      target_thread->proc->pid,
+-				      target_thread->pid);
++				      target_thread->pid,
++				      error_code == BR_DEAD_REPLY ?
++				      t98_opener_hint(target_thread->proc, false) : "");
+ 
+ 			binder_pop_transaction_ilocked(target_thread, t);
+ 			if (target_thread->reply_error.cmd == BR_OK) {
+@@ -5646,10 +5661,12 @@ static int binder_thread_release(struct binder_proc *proc,
+ 		last_t = t;
+ 		active_transactions++;
+ 		binder_debug(BINDER_DEBUG_DEAD_TRANSACTION,
+-			     "release %d:%d transaction %d %s, still active\n",
++			     "release %d:%d transaction %d %s, still active%s\n",
+ 			      proc->pid, thread->pid,
+ 			     t->debug_id,
+-			     (t->to_thread == thread) ? "in" : "out");
++			     (t->to_thread == thread) ? "in" : "out",
++			     t == send_reply ?
++			     t98_opener_hint(proc, true) : "");
+ 
+ 		if (t->to_thread == thread) {
+ 			thread->proc->outstanding_txns--;
+@@ -6392,6 +6409,19 @@ static int binder_open(struct inode *nodp, struct file *filp)
+ 	}
+ 	refcount_inc(&binder_dev->ref);
+ 	proc->context = &binder_dev->context;
++	/* Snapshot a name hint before publication, not under Binder spinlocks. */
++	if (ktime_get_boottime_seconds() < 30 &&
++	    !strcmp(proc->context->name, "binder")) {
++		char comm[TASK_COMM_LEN];
++
++		get_task_comm(comm, proc->tsk);
++		if (!strcmp(comm, "keystore2"))
++			proc_wrap->t98_opener = T98_KEYSTORE2;
++		else if (!strcmp(comm, "vold"))
++			proc_wrap->t98_opener = T98_VOLD;
++		else
++			proc_wrap->t98_opener = T98_OTHER;
++	}
+ 	binder_alloc_init(&proc->alloc);
+ 
+ 	binder_stats_created(BINDER_STAT_PROC);
