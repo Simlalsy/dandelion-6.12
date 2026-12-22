@@ -47,7 +47,11 @@ def unsolicited(path):
 
 def prepare(tmp, image, board, rd, case):
     machine = ['512M' if x == '1536M' and case == 'out-of-ram' else x for x in MACHINE]
-    args = T39['LK'] + (' video=simplefb:off' if case == 'video-off' else '')
+    args = T39['LK']
+    if case == 'video-off':
+        args += ' video=simplefb:off'
+    elif case == 'drm-off':
+        args += ' video=simpledrm:off'
     cmd = T57['prepare_image'](tmp, machine, image, rd, RAMDISK, args, BOARD)
     lk = tmp / 'virt.dtb'
     live = tmp / 'live.dtb'
@@ -174,21 +178,28 @@ def run(tmp, image, board, rd, case):
     if case in POSITIVE:
         want.extend(['devtmpfs 0600 and sysfs 29:0 match single frame', 'inherited bytes preserved',
                      'bars written and next page denied', 'fresh dev empty with sysfs still registered',
-                     'coldboot add graphics fb0 29:0 delivered'])
+                     'coldboot add graphics fb0 29:0 delivered',
+                     'double height clamped; pan rejected; frame intact'])
     else:
         want.append('no framebuffer registered')
     faults = [token for token in (*T57['FATAL'], T57['FALLBACK'], 'cannot reserve video memory',
                                    'Unable to acquire aperture', 'Unable to register simplefb') if token in log]
     registered = log.count('fb0: simplefb registered!')
     supplied = log.count('LKFB: validated one-frame device supplied')
+    rebuilt = 'LKDEV: private graphics/fb0 0600 ioctl and final bar verified'
     order = ['T47FDT: keep ', 'LKFB: validated one-frame device supplied', 'fb0: simplefb registered!',
-             'Run /init as init process', 'LKTEST: embedded virt tree active', 'reboot: Power down']
+             'Run /init as init process', 'LKTEST: embedded virt tree active']
+    if case in POSITIVE:
+        order += ['LKTEST: coldboot add graphics fb0 29:0 delivered', 'LKTEST: ' + want[-1], rebuilt]
+    order.append('reboot: Power down')
     positions = [log.find(t) for t in order if case in POSITIVE or t not in order[1:3]]
     if (faults or events != want or registered != int(case in POSITIVE) or
+            log.count('LKDEV: ') != int(case in POSITIVE) or
             supplied != int(case in (*POSITIVE, 'video-off')) or
             min(positions) < 0 or positions != sorted(positions)):
         raise ValueError(f'{case=} {events=} {registered=} {supplied=} {positions=} {faults=}')
-    print('PASS', case, 'switched', 'frame+tail=' + digest if digest else 'no fb0', flush=True)
+    print('PASS', case, 'switched', 'private graphics/fb0 0600; frame+tail=' + digest if digest else 'no fb0',
+          flush=True)
     return log
 
 
