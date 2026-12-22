@@ -47,6 +47,10 @@ T136TEST matrix PASS
 - **五组行为。** ① 合成 exe `/keystore2` 接收主动 `SIGABRT`（6）：记录 `code=-6` 的 `SI_TKILL` 风格来源编号，`handler=user`；测试确认 handler 代码实际执行并 `exit(77)`。② 同一合成 exe 真正解引用空指针，触发同步数据故障 SIGSEGV（11）：记录 `code=1` 的 `SEGV_MAPERR` 风格来源码、`sender=0`、`handler=user`；handler 同样实际执行并 `exit(77)`。这验证同步故障来源元数据，不仅是主动 `tgkill` 情形。③ 同一 exe 仍被称为 `keystore2` 的进程，任务名经 `PR_SET_NAME` 改为 `not-ks2-worker` 后接收 `SIGUSR2`（12），仍按 exe 记录 `handler=user`，handler 同样执行 `exit(77)`，说明不是依赖 comm，也覆盖非致命信号类别。④ **反例：** exe `/init` 却把 comm 伪装为 `keystore2`，接收 `SIGUSR1` 后用户 handler 正常退出，但**没有 T136 行**，证明 comm 欺骗不能使探针误记。⑤ 默认无用户 handler 的 `SIGTERM` 正常终止子进程，但按最终设计不进入该观测钩点、不产生行。
 - **运行健康与验证边界。** 父进程核对 wait 状态后输出 `T136TEST matrix PASS`；QEMU 返回码 0，串口 17378 B、SHA-256 `1837e72a1764a1e6c62eb8b50d18850486b95c90e7a3f4cf0dc56e87b7383203`，无 Kernel panic/Oops/BUG/WARNING。与 T135 合成回归中 `T135K` 零条不同，本次矩阵确实走了 T136 的已交付用户 handler 路径；但只是合成虚拟环境。
 
+## 4.1 同一最终 #136 的整合关键路径回归
+
+最终 #136 内核含 T135K 密钥来源探针与 T136 信号探针，另在隔离的纯 RAM QEMU TCG 运行中复测既有 T133/T134 启动监督、合成 COW 与日志上行路径：退出码 0，banner 确为 `#136 SMP PREEMPT Tue Dec 22 20:55:57 CST 2026`。定时器 `arm_ret=0 budget_ms=5000`；`REAL_INIT_START` 后隔离替身 exit 0；八路 COW alias 写入/重开核对通过。内核在实际 6.913916 秒日志时刻到点输出 `KERNEL_RETURN`，纯 RAM 上行载荷 30453 字节，`zlib.crc32=0xf341b029`，恰为内核返回 `crc32=0cbe4fd6` 的按位取反；`Restarting system with command 'recovery'` 恰好一次，QMP 最终 shutdown，未出现 Kernel panic/Oops/BUG/WARNING。合成 COW 基盘前后 SHA-256 均为 `34775c3f769c5634a30a1a0059a0b649f3978cb5458ccb3506c51fdddc32f326`，它只是本轮临时合成盘、不是真实 userdata。因该替身既不调用 fscrypt/vold，也不运行真实 Android `keystore2`，本轮 `T135K` 与 `T136` 事件均预期为 0；它证明最终组合镜像没有破坏既有计时、回程、上行、COW 路径，而 T136 功能的非零事件证据来自上节单独的合成信号矩阵。所有运行均本地离线，未刷机或接触真实设备，额外结果未提交原始串口/镜像。
+
 ## 5. 必须保留的解释限制与后续边界
 
 - **合成通过不等同真机 `keystore2` 触发。** 本轮只证明探针在虚拟合成环境正确记录已选用户 handler 的交付元数据，不证明真实 Android `keystore2` 已触发此路径、不等同已找到原发致命信号或解释全部退出。即使真实运行，探针至多记录“当前可执行文件 basename 为 `keystore2` 的任务，有一条信号进入所选用户 handler 的交付路径”；合成测试能看到 handler 执行 `exit(77)`，但钩点在 arch handler/信号帧建立之前，日志本身不证明后续建帧成功，也不证明 handler 进入后实际成功处理或最终因何终止。
