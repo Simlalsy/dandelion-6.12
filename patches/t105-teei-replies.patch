@@ -1,0 +1,34 @@
+diff --git a/drivers/tee/teei/300/tee/soter/call.c b/drivers/tee/teei/300/tee/soter/call.c
+index f1dfb50..c59bd72 100644
+--- a/drivers/tee/teei/300/tee/soter/call.c
++++ b/drivers/tee/teei/300/tee/soter/call.c
+@@ -280,7 +280,14 @@ int soter_open_session(struct tee_context *ctx,
+ 		goto out;
+ 	}
+ 
++	if (!READ_ONCE(ctx->load_owner))
++		IMSG_PRINTK("T105 fw-open-send comm=%.15s pid=%d\n",
++			    current->comm, current->pid);
+ 	transport = soter_do_call_with_arg(ctx, msg_parg);
++	if (!READ_ONCE(ctx->load_owner))
++		IMSG_PRINTK("T105 fw-open-reply comm=%.15s rc=%d ret=0x%x origin=%u\n",
++			    current->comm, transport, msg_arg->ret,
++			    msg_arg->ret_origin);
+ 	if (transport) {
+ 		soter_load_note(ctx, "forward", transport);
+ 		msg_arg->ret = TEEC_ERROR_COMMUNICATION;
+@@ -405,7 +412,14 @@ int soter_invoke_func(struct tee_context *ctx, struct tee_ioctl_invoke_arg *arg,
+ 	}
+ #endif
+ 
++	if (!READ_ONCE(ctx->load_owner))
++		IMSG_PRINTK("T105 fw-invoke-send comm=%.15s pid=%d func=0x%x\n",
++			    current->comm, current->pid, arg->func);
+ 	transport = soter_do_call_with_arg(ctx, msg_parg);
++	if (!READ_ONCE(ctx->load_owner))
++		IMSG_PRINTK("T105 fw-invoke-reply comm=%.15s rc=%d ret=0x%x origin=%u\n",
++			    current->comm, transport, msg_arg->ret,
++			    msg_arg->ret_origin);
+ 	if (transport) {
+ 		soter_load_note(ctx, "forward", transport);
+ 		msg_arg->ret = TEEC_ERROR_COMMUNICATION;

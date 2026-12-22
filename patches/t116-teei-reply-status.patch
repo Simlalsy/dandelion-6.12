@@ -1,0 +1,234 @@
+diff --git a/drivers/tee/teei/300/common/include/tee_drv.h b/drivers/tee/teei/300/common/include/tee_drv.h
+index 5d720d8..023b043 100644
+--- a/drivers/tee/teei/300/common/include/tee_drv.h
++++ b/drivers/tee/teei/300/common/include/tee_drv.h
+@@ -248,6 +248,8 @@ int isee_shm_pa2va(struct tee_shm *shm, phys_addr_t pa, void **va);
+  */
+ void *isee_shm_get_va(struct tee_shm *shm, size_t offs);
+ 
++size_t isee_shm_get_size(struct tee_shm *shm);
++
+ /**
+  * isee_shm_get_pa() - Get physical address of a shared memory plus an offset
+  * @shm:	Shared memory handle
+diff --git a/drivers/tee/teei/300/tee/tee_shm.c b/drivers/tee/teei/300/tee/tee_shm.c
+index a0acec8..7027de1 100644
+--- a/drivers/tee/teei/300/tee/tee_shm.c
++++ b/drivers/tee/teei/300/tee/tee_shm.c
+@@ -331,6 +331,12 @@ void *isee_shm_get_va(struct tee_shm *shm, size_t offs)
+ }
+ EXPORT_SYMBOL_GPL(isee_shm_get_va);
+ 
++size_t isee_shm_get_size(struct tee_shm *shm)
++{
++	return shm ? shm->size : 0;
++}
++EXPORT_SYMBOL_GPL(isee_shm_get_size);
++
+ /**
+  * isee_shm_get_pa() - Get physical address of a shared memory plus an offset
+  * @shm:	Shared memory handle
+diff --git a/drivers/tee/teei/300/tee/soter/call.c b/drivers/tee/teei/300/tee/soter/call.c
+index cfc3c7a..0d7dcc3 100644
+--- a/drivers/tee/teei/300/tee/soter/call.c
++++ b/drivers/tee/teei/300/tee/soter/call.c
+@@ -361,37 +361,76 @@ int soter_close_session(struct tee_context *ctx, u32 session)
+ 
+ 
+ /*
+- * T115: bounded observation of the HAL-visible return metadata only.
+- * No shared-memory payload is read here. In particular p0.b, p0.c and the
+- * input/output buffer contents are deliberately not logged.
++ * T116: observe only the fixed four-byte KeymasterResponse error_code.
++ * Installed libkeymaster_messages.so KeymasterResponse::Deserialize reads
++ * this LE u32 first and returns immediately if nonzero. No other reply byte
++ * is read. The mapping identity, type, original capacity and returned size
++ * are validated before this read; the firmware's physical descriptor is
++ * never dereferenced.
+  */
+-static atomic_t t115_reply_meta_budget = ATOMIC_INIT(6);
++#define T116_HAL_REPLY_CAPACITY 0x11800UL
++#define T116_KERNEL_SHM_CAPACITY 0x12000UL
+ 
+-static bool t115_reply_meta_command(u32 func)
++struct t116_reply_snapshot {
++	struct tee_shm *shm;
++	size_t shm_offs;
++	size_t logical_size;
++	size_t kernel_size;
++	bool captured;
++};
++
++static atomic_t t116_reply_status_budget = ATOMIC_INIT(6);
++
++static bool t116_reply_status_command(u32 func)
+ {
+ 	return func == 0x48 || func == 0x4c || func == 0x50 ||
+ 	       func == 0x04 || func == 0x08 || func == 0x0c;
+ }
+ 
+-static void t115_log_reply_meta(const struct tee_context *ctx, u32 func,
+-				int transport, int unpack, u32 num_params,
+-				const struct tee_param *param)
++static void t116_capture_reply_snapshot(const struct tee_context *ctx,
++					u32 func, u32 num_params,
++					const struct tee_param *param,
++					struct t116_reply_snapshot *snap)
+ {
+-	u32 p0_code = 0;
+-	u64 p2_raw = 0;
+-	u32 p2_size, p2_hi;
+-	u64 a0, a1, a2;
+-	u64 t0, t1, t2;
+-	u32 avail = 0;
++	struct tee_shm *shm;
++	u64 t2;
+ 
+-	if (READ_ONCE(ctx->load_owner) || transport != 0 ||
+-	    !t115_reply_meta_command(func))
++	memset(snap, 0, sizeof(*snap));
++	if (READ_ONCE(ctx->load_owner) || !t116_reply_status_command(func) ||
++	    num_params < 3)
++		return;
++	t2 = param[2].attr & TEE_IOCTL_PARAM_ATTR_TYPE_MASK;
++	if (t2 != TEE_IOCTL_PARAM_ATTR_TYPE_MEMREF_OUTPUT &&
++	    t2 != TEE_IOCTL_PARAM_ATTR_TYPE_MEMREF_INOUT)
+ 		return;
+-	if (atomic_dec_if_positive(&t115_reply_meta_budget) < 0)
++	shm = param[2].u.memref.shm;
++	if (!shm)
+ 		return;
++	snap->shm = shm;
++	snap->shm_offs = param[2].u.memref.shm_offs;
++	snap->logical_size = param[2].u.memref.size;
++	snap->kernel_size = isee_shm_get_size(shm);
++	snap->captured = true;
++}
++
++static void t116_log_reply_status(const struct tee_context *ctx, u32 func,
++				  int transport, int unpack, u32 num_params,
++				  const struct tee_param *param,
++				  const struct t116_reply_snapshot *snap)
++{
++	u64 a0, a1, a2, t0, t1, t2, p2_raw = 0;
++	u32 p0_code = 0, p2_size = 0, p2_hi = 0, avail = 0;
++	u32 error_code = 0;
++	const char *reason = NULL;
++	void *va;
+ 
++	if (READ_ONCE(ctx->load_owner) || transport != 0 ||
++	    !t116_reply_status_command(func))
++		return;
++	if (atomic_dec_if_positive(&t116_reply_status_budget) < 0)
++		return;
+ 	if (unpack != 0 || num_params < 3) {
+-		IMSG_PRINTK("T115 reply-meta func=0x%x pid=%d comm=%.15s state=unusable transport=%d unpack=%d nparams=%u\n",
++		IMSG_PRINTK("T116 reply-status func=0x%x pid=%d comm=%.15s state=not-read reason=unpack transport=%d unpack=%d nparams=%u\n",
+ 			    func, current->pid, current->comm, transport, unpack,
+ 			    num_params);
+ 		return;
+@@ -403,17 +442,9 @@ static void t115_log_reply_meta(const struct tee_context *ctx, u32 func,
+ 	t0 = a0 & TEE_IOCTL_PARAM_ATTR_TYPE_MASK;
+ 	t1 = a1 & TEE_IOCTL_PARAM_ATTR_TYPE_MASK;
+ 	t2 = a2 & TEE_IOCTL_PARAM_ATTR_TYPE_MASK;
+-	/*
+-	 * These are internal TEE_IOCTL attrs after conversion: raw firmware
+-	 * TMEM_INPUT(9)/TMEM_OUTPUT(10) are represented as MEMREF_INPUT(5)/
+-	 * MEMREF_OUTPUT(6) here. Only consume output-capable union members.
+-	 * 0x4c uses the no-request wrapper and has NONE here, not zero outputs.
+-	 * avail bits: 1=p0.a output value present, 4=p2 output size present.
+-	 * p1 is input-only on the normal path; its payload/length is not logged.
+-	 */
++	/* Internal TEE_IOCTL types after conversion; only output-capable slots. */
+ 	if (t0 == TEE_IOCTL_PARAM_ATTR_TYPE_VALUE_OUTPUT ||
+ 	    t0 == TEE_IOCTL_PARAM_ATTR_TYPE_VALUE_INOUT) {
+-		/* Low 32 bits are what Beanpod reads as the p0 return code. */
+ 		p0_code = (u32)param[0].u.value.a;
+ 		avail |= 1;
+ 	}
+@@ -424,10 +455,59 @@ static void t115_log_reply_meta(const struct tee_context *ctx, u32 func,
+ 	}
+ 	p2_size = (u32)p2_raw;
+ 	p2_hi = (u32)(p2_raw >> 32);
+-	IMSG_PRINTK("T115 reply-meta func=0x%x pid=%d comm=%.15s attrs=0x%llx,0x%llx,0x%llx avail=0x%x p0_a=0x%x p0_a_s32=%d p2_size=0x%x p2_size_dec=%u p2_hi_nonzero=%u\n",
+-		    func, current->pid, current->comm, a0, a1, a2, avail,
+-		    p0_code, (int)(s32)p0_code, p2_size, p2_size,
+-		    p2_hi != 0);
++
++	if (func == 0x4c) {
++		/* The no-request wrapper has only p2; p0 is not a status slot. */
++		if (t0 != TEE_IOCTL_PARAM_ATTR_TYPE_NONE)
++			reason = "p0-not-none";
++		else if (!(avail & 4))
++			reason = "p2-not-output";
++	} else if (!(avail & 1)) {
++		reason = "p0-not-output";
++	} else if (p0_code != 0) {
++		reason = "p0-nonzero";
++	} else if (!(avail & 4)) {
++		reason = "p2-not-output";
++	}
++
++	if (!reason && !snap->captured)
++		reason = "no-original-snapshot";
++	if (!reason && (!snap->shm || snap->shm_offs != 0))
++		reason = "original-region";
++	if (!reason && snap->logical_size != T116_HAL_REPLY_CAPACITY)
++		reason = "original-capacity";
++	if (!reason && snap->kernel_size != T116_KERNEL_SHM_CAPACITY)
++		reason = "kernel-capacity";
++	if (!reason && (param[2].u.memref.shm != snap->shm ||
++			param[2].u.memref.shm_offs != snap->shm_offs))
++		reason = "mapping-mismatch";
++	if (!reason && p2_hi != 0)
++		reason = "returned-size-high";
++	if (!reason && (p2_size < 4 || p2_size > snap->logical_size ||
++			p2_size > snap->kernel_size))
++		reason = "returned-size";
++	if (!reason) {
++		va = isee_shm_get_va(snap->shm, snap->shm_offs);
++		if (IS_ERR_OR_NULL(va)) {
++			reason = "mapping-va";
++		} else {
++			/* The only reply bytes read: fixed LE u32 at offset zero. */
++			memcpy(&error_code, va, sizeof(error_code));
++		}
++	}
++
++	if (reason) {
++		IMSG_PRINTK("T116 reply-status func=0x%x pid=%d comm=%.15s state=not-read reason=%s attrs=0x%llx,0x%llx,0x%llx avail=0x%x p0_a=0x%x p2_size=0x%x p2_hi_nonzero=%u orig_off=0x%zx orig_size=0x%zx kernel_size=0x%zx\n",
++			    func, current->pid, current->comm, reason, t0, t1, t2,
++			    avail, p0_code, p2_size, p2_hi != 0, snap->shm_offs,
++			    snap->logical_size, snap->kernel_size);
++		return;
++	}
++
++	IMSG_PRINTK("T116 reply-status func=0x%x pid=%d comm=%.15s state=read error_code=0x%08x error_code_s32=%d p2_size=0x%x orig_size=0x%zx kernel_size=0x%zx\n",
++		    func, current->pid, current->comm, error_code,
++		    (int)(s32)error_code, p2_size, snap->logical_size,
++		    snap->kernel_size);
+ }
+ 
+ int soter_invoke_func(struct tee_context *ctx, struct tee_ioctl_invoke_arg *arg,
+@@ -487,6 +567,10 @@ int soter_invoke_func(struct tee_context *ctx, struct tee_ioctl_invoke_arg *arg,
+ 	if (!READ_ONCE(ctx->load_owner))
+ 		IMSG_PRINTK("T105 fw-invoke-send comm=%.15s pid=%d func=0x%x\n",
+ 			    current->comm, current->pid, arg->func);
++	struct t116_reply_snapshot t116_snap;
++
++	t116_capture_reply_snapshot(ctx, arg->func, arg->num_params, param,
++				    &t116_snap);
+ 	transport = soter_do_call_with_arg(ctx, msg_parg);
+ 	if (!READ_ONCE(ctx->load_owner))
+ 		IMSG_PRINTK("T105 fw-invoke-reply comm=%.15s rc=%d ret=0x%x origin=%u\n",
+@@ -513,8 +597,8 @@ int soter_invoke_func(struct tee_context *ctx, struct tee_ioctl_invoke_arg *arg,
+ 
+ 	unpack = isee_from_msg_param(param, arg->num_params, msg_arg->params);
+ 	soter_load_note(ctx, unpack ? "unpack" : "reply", unpack);
+-	t115_log_reply_meta(ctx, arg->func, transport, unpack, arg->num_params,
+-			    param);
++	t116_log_reply_status(ctx, arg->func, transport, unpack, arg->num_params,
++			      param, &t116_snap);
+ 	if (unpack) {
+ 		msg_arg->ret = TEEC_ERROR_COMMUNICATION;
+ 		msg_arg->ret_origin = TEEC_ORIGIN_COMMS;

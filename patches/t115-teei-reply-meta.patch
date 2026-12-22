@@ -1,0 +1,99 @@
+diff --git a/drivers/tee/teei/300/tee/soter/call.c b/drivers/tee/teei/300/tee/soter/call.c
+index c59bd72..cfc3c7a 100644
+--- a/drivers/tee/teei/300/tee/soter/call.c
++++ b/drivers/tee/teei/300/tee/soter/call.c
+@@ -14,6 +14,7 @@
+ #include <linux/types.h>
+ #include <linux/uaccess.h>
+ #include <linux/delay.h>
++#include <linux/atomic.h>
+ 
+ #define IMSG_TAG "[tz_driver]"
+ #include <imsg_log.h>
+@@ -358,6 +359,77 @@ int soter_close_session(struct tee_context *ctx, u32 session)
+ 	return 0;
+ }
+ 
++
++/*
++ * T115: bounded observation of the HAL-visible return metadata only.
++ * No shared-memory payload is read here. In particular p0.b, p0.c and the
++ * input/output buffer contents are deliberately not logged.
++ */
++static atomic_t t115_reply_meta_budget = ATOMIC_INIT(6);
++
++static bool t115_reply_meta_command(u32 func)
++{
++	return func == 0x48 || func == 0x4c || func == 0x50 ||
++	       func == 0x04 || func == 0x08 || func == 0x0c;
++}
++
++static void t115_log_reply_meta(const struct tee_context *ctx, u32 func,
++				int transport, int unpack, u32 num_params,
++				const struct tee_param *param)
++{
++	u32 p0_code = 0;
++	u64 p2_raw = 0;
++	u32 p2_size, p2_hi;
++	u64 a0, a1, a2;
++	u64 t0, t1, t2;
++	u32 avail = 0;
++
++	if (READ_ONCE(ctx->load_owner) || transport != 0 ||
++	    !t115_reply_meta_command(func))
++		return;
++	if (atomic_dec_if_positive(&t115_reply_meta_budget) < 0)
++		return;
++
++	if (unpack != 0 || num_params < 3) {
++		IMSG_PRINTK("T115 reply-meta func=0x%x pid=%d comm=%.15s state=unusable transport=%d unpack=%d nparams=%u\n",
++			    func, current->pid, current->comm, transport, unpack,
++			    num_params);
++		return;
++	}
++
++	a0 = param[0].attr;
++	a1 = param[1].attr;
++	a2 = param[2].attr;
++	t0 = a0 & TEE_IOCTL_PARAM_ATTR_TYPE_MASK;
++	t1 = a1 & TEE_IOCTL_PARAM_ATTR_TYPE_MASK;
++	t2 = a2 & TEE_IOCTL_PARAM_ATTR_TYPE_MASK;
++	/*
++	 * These are internal TEE_IOCTL attrs after conversion: raw firmware
++	 * TMEM_INPUT(9)/TMEM_OUTPUT(10) are represented as MEMREF_INPUT(5)/
++	 * MEMREF_OUTPUT(6) here. Only consume output-capable union members.
++	 * 0x4c uses the no-request wrapper and has NONE here, not zero outputs.
++	 * avail bits: 1=p0.a output value present, 4=p2 output size present.
++	 * p1 is input-only on the normal path; its payload/length is not logged.
++	 */
++	if (t0 == TEE_IOCTL_PARAM_ATTR_TYPE_VALUE_OUTPUT ||
++	    t0 == TEE_IOCTL_PARAM_ATTR_TYPE_VALUE_INOUT) {
++		/* Low 32 bits are what Beanpod reads as the p0 return code. */
++		p0_code = (u32)param[0].u.value.a;
++		avail |= 1;
++	}
++	if (t2 == TEE_IOCTL_PARAM_ATTR_TYPE_MEMREF_OUTPUT ||
++	    t2 == TEE_IOCTL_PARAM_ATTR_TYPE_MEMREF_INOUT) {
++		p2_raw = param[2].u.memref.size;
++		avail |= 4;
++	}
++	p2_size = (u32)p2_raw;
++	p2_hi = (u32)(p2_raw >> 32);
++	IMSG_PRINTK("T115 reply-meta func=0x%x pid=%d comm=%.15s attrs=0x%llx,0x%llx,0x%llx avail=0x%x p0_a=0x%x p0_a_s32=%d p2_size=0x%x p2_size_dec=%u p2_hi_nonzero=%u\n",
++		    func, current->pid, current->comm, a0, a1, a2, avail,
++		    p0_code, (int)(s32)p0_code, p2_size, p2_size,
++		    p2_hi != 0);
++}
++
+ int soter_invoke_func(struct tee_context *ctx, struct tee_ioctl_invoke_arg *arg,
+ 		      struct tee_param *param)
+ {
+@@ -441,6 +513,8 @@ int soter_invoke_func(struct tee_context *ctx, struct tee_ioctl_invoke_arg *arg,
+ 
+ 	unpack = isee_from_msg_param(param, arg->num_params, msg_arg->params);
+ 	soter_load_note(ctx, unpack ? "unpack" : "reply", unpack);
++	t115_log_reply_meta(ctx, arg->func, transport, unpack, arg->num_params,
++			    param);
+ 	if (unpack) {
+ 		msg_arg->ret = TEEC_ERROR_COMMUNICATION;
+ 		msg_arg->ret_origin = TEEC_ORIGIN_COMMS;
