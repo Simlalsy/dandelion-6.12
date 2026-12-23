@@ -1,0 +1,38 @@
+--- a/drivers/phy/mediatek/phy-mtk-tphy.c
++++ b/drivers/phy/mediatek/phy-mtk-tphy.c
+@@ -111,11 +111,23 @@
+ 
+ #define U3P_U2PHYDTM1		0x06C
+ #define P2C_RG_UART_EN			BIT(16)
++#define P2C_FORCE_VBUSVALID		BIT(13)
++#define P2C_FORCE_SESSEND		BIT(12)
++#define P2C_FORCE_BVALID		BIT(11)
++#define P2C_FORCE_AVALID		BIT(10)
+ #define P2C_FORCE_IDDIG		BIT(9)
++#define P2C_FORCE_IDPULLUP		BIT(8)
+ #define P2C_RG_VBUSVALID		BIT(5)
+ #define P2C_RG_SESSEND			BIT(4)
++#define P2C_RG_BVALID			BIT(3)
+ #define P2C_RG_AVALID			BIT(2)
+ #define P2C_RG_IDDIG			BIT(1)
++#define P2C_RG_IDPULLUP			BIT(0)
++#define P2C_MT6765_DEV_ACTIVE_MASK	(GENMASK(13, 8) | GENMASK(5, 0))
++#define P2C_MT6765_DEV_ACTIVE_VAL	(P2C_FORCE_VBUSVALID | P2C_FORCE_SESSEND | \
++		P2C_FORCE_BVALID | P2C_FORCE_AVALID | P2C_FORCE_IDDIG | \
++		P2C_FORCE_IDPULLUP | P2C_RG_VBUSVALID | P2C_RG_BVALID | \
++		P2C_RG_AVALID | P2C_RG_IDDIG | P2C_RG_IDPULLUP)
+ 
+ #define U3P_U2PHYBC12C		0x080
+ #define P2C_RG_CHGDT_EN		BIT(0)
+@@ -950,6 +962,11 @@
+ 	switch (mode) {
+ 	case PHY_MODE_USB_DEVICE:
+ 		tmp |= P2C_FORCE_IDDIG | P2C_RG_IDDIG;
++		if (of_device_is_compatible(tphy->dev->of_node,
++					    "mediatek,mt6765-tphy"))
++			/* Vendor DEV_ACTIVE overrides VBUS/ID inputs in DTM1. */
++			tmp = (tmp & ~P2C_MT6765_DEV_ACTIVE_MASK) |
++			      P2C_MT6765_DEV_ACTIVE_VAL;
+ 		break;
+ 	case PHY_MODE_USB_HOST:
+ 		tmp |= P2C_FORCE_IDDIG;

@@ -1,0 +1,76 @@
+diff --git a/drivers/mmc/core/core.c b/drivers/mmc/core/core.c
+--- a/drivers/mmc/core/core.c
++++ b/drivers/mmc/core/core.c
+@@ -213,10 +213,62 @@
+ 
+ EXPORT_SYMBOL(mmc_request_done);
+ 
++static bool t119_reject_cmd(const struct mmc_command *cmd)
++{
++	if (!cmd)
++		return false;
++	switch (cmd->opcode) {
++	case MMC_WRITE_DAT_UNTIL_STOP:
++	case MMC_WRITE_BLOCK:
++	case MMC_WRITE_MULTIPLE_BLOCK:
++	case MMC_EXECUTE_WRITE_TASK:
++	case MMC_PROGRAM_CID:
++	case MMC_PROGRAM_CSD:
++	case MMC_SET_WRITE_PROT:
++	case MMC_CLR_WRITE_PROT:
++	case SD_ERASE_WR_BLK_START:
++	case SD_ERASE_WR_BLK_END:
++	case MMC_ERASE_GROUP_START:
++	case MMC_ERASE_GROUP_END:
++	case MMC_ERASE:
++	case MMC_LOCK_UNLOCK:
++		return true;
++	case MMC_SWITCH:
++		switch ((cmd->arg >> 16) & 0xff) {
++		case EXT_CSD_BKOPS_START:
++		case EXT_CSD_SANITIZE_START:
++		case EXT_CSD_BOOT_WP:
++		case EXT_CSD_PARTITION_SETTING_COMPLETED:
++		case EXT_CSD_PARTITION_ATTRIBUTE:
++		case EXT_CSD_RST_N_FUNCTION:
++		case EXT_CSD_FW_CONFIG:
++			return true;
++		}
++	}
++	return false;
++}
++
++static bool t119_reject_mrq(const struct mmc_request *mrq)
++{
++	/* CQE data requests need not carry a command. CMD19 tests the bus only. */
++	if (mrq->data && (mrq->data->flags & MMC_DATA_WRITE) &&
++	    (!mrq->cmd || mrq->cmd->opcode != MMC_BUS_TEST_W))
++		return true;
++	return t119_reject_cmd(mrq->cmd) || t119_reject_cmd(mrq->sbc) ||
++	       t119_reject_cmd(mrq->stop);
++}
++
+ static void __mmc_start_request(struct mmc_host *host, struct mmc_request *mrq)
+ {
+ 	int err;
+ 
++	if (t119_reject_mrq(mrq)) {
++		mrq->cmd->error = -EROFS;
++		mrq->cmd->retries = 0;
++		mmc_request_done(host, mrq);
++		return;
++	}
++
+ 	/* Assumes host controller has been runtime resumed by mmc_claim_host */
+ 	err = mmc_retune(host);
+ 	if (err) {
+@@ -432,6 +484,9 @@
+ {
+ 	int err;
+ 
++	if (t119_reject_mrq(mrq))
++		return -EROFS;
++
+ 	/*
+ 	 * CQE cannot process re-tuning commands. Caller must hold retuning
+ 	 * while CQE is in use.  Re-tuning can happen here only when CQE has no

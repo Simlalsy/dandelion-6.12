@@ -1,0 +1,53 @@
+--- a/kernel/signal.c
++++ b/kernel/signal.c
+@@ -2704,6 +2704,40 @@
+ 	}
+ }
+ 
++#if defined(CONFIG_ARM64)
++/* Diagnostic only: called in process context after siglock is released. */
++static noinline void t136_delivered(struct ksignal *ksig, int signr)
++{
++	static atomic_t budget = ATOMIC_INIT(192);
++	struct mm_struct *mm = current->mm;
++	struct name_snapshot snap;
++	struct file *exe;
++	bool match;
++	int id;
++
++	if (!mm || signr <= 0 || signr >= _NSIG)
++		return;
++	exe = get_mm_exe_file(mm);
++	if (!exe)
++		return;
++	take_dentry_name_snapshot(&snap, exe->f_path.dentry);
++	match = snap.name.len == sizeof("keystore2") - 1 &&
++		!memcmp(snap.name.name, "keystore2", sizeof("keystore2") - 1);
++	release_dentry_name_snapshot(&snap);
++	fput(exe);
++	if (!match)
++		return;
++	id = atomic_dec_if_positive(&budget);
++	if (id < 0)
++		return;
++	pr_notice("T136 sig id=%d tgid=%d tid=%d signo=%d code=%d sender=%d handler=%s\n",
++		  id, task_tgid_nr(current), task_pid_nr(current), signr,
++		  ksig->info.si_code, ksig->info.si_pid,
++		  ksig->ka.sa.sa_handler == SIG_DFL ? "dfl" :
++		  (ksig->ka.sa.sa_handler == SIG_IGN ? "ign" : "user"));
++}
++#endif
++
+ bool get_signal(struct ksignal *ksig)
+ {
+ 	struct sighand_struct *sighand = current->sighand;
+@@ -2944,6 +2978,9 @@
+ 	}
+ 	spin_unlock_irq(&sighand->siglock);
+ 
++#if defined(CONFIG_ARM64)
++	t136_delivered(ksig, signr);
++#endif
+ 	ksig->sig = signr;
+ 
+ 	if (signr && !(ksig->ka.sa.sa_flags & SA_EXPOSE_TAGBITS))

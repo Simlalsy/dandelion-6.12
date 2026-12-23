@@ -1,0 +1,122 @@
+{
+  "scope": "Selected measurements from recorded trials, not a fresh hardware run or a bootable image.",
+  "T160": {
+    "kind": "phone: diagnostic PID 1 only",
+    "release": "6.12.97-gf9211ef4472f-dirty",
+    "build_number": 145,
+    "machine": "aarch64",
+    "boot_ms": 555,
+    "android_started": false,
+    "physical_visibility": "operator photo matched build, release and timestamp; image not redistributed",
+    "fb_rc": 0,
+    "visible_bytes": 4608000,
+    "readback_fnv1a64": "2dbae872a8b212ad",
+    "journal": {
+      "bytes": 783,
+      "fnv1a64": "ccd73cb22b24f889",
+      "dropped": 0
+    },
+    "kernel_log": {
+      "bytes": 35990,
+      "crc32_le": "83cce105",
+      "chunks": 141
+    }
+  },
+  "T161": {
+    "scope": "T145 synthetic ARM64 QEMU virt, T161 diskless clients only; no Android UI or physical display",
+    "kernel_gz_sha256": "a048e6027ebb941f7f890669ce4d36d1e47b526eb3309d4e8d8ec7b37b3cb943",
+    "board_sha256": "87962c42eb1d8ffcab63eaa2757577f8e96345116eec92e6bb63bb02ea68dd24",
+    "board_offset": 18650464,
+    "width": 720,
+    "height": 1600,
+    "pitch": 2944,
+    "row_bytes": 2880,
+    "frame_bytes": 4710400,
+    "visible_bytes": 4608000,
+    "padding_bytes": 102400,
+    "tail_bytes": 11739136,
+    "seed": "frame=0x5a tail=0xa5",
+    "seed_sha256": "80e4b5d7bd1469de3d983eda017df46079d37d369fa18db677854a36ded13763",
+    "expected_visible_sha256": "d96eac1ce4e23d90d89d0c7f0462a0c6c03611cb0054691d5985a3f57b5cc8f2",
+    "cases": {
+      "pixels": {
+        "passed": true,
+        "block_devices": [],
+        "outside_board_slot_identical": true,
+        "qmp_visible_sha256": "d96eac1ce4e23d90d89d0c7f0462a0c6c03611cb0054691d5985a3f57b5cc8f2",
+        "qmp_after_shutdown_sha256": "5425002bcb0be9dc5be94af504516cf4499ab2434a1a1426b6f04ed31459fd47",
+        "padding_unchanged": true,
+        "tail_unchanged": true,
+        "reservation_unchanged": false,
+        "verified_pixels": 1152000
+      },
+      "missing": {
+        "passed": true,
+        "block_devices": [],
+        "outside_board_slot_identical": true,
+        "qmp_visible_sha256": "dd8a19c2da95a3cdf908bda97937dcb591988e92c3903d8f5452ce3b6eed3128",
+        "qmp_after_shutdown_sha256": "80e4b5d7bd1469de3d983eda017df46079d37d369fa18db677854a36ded13763",
+        "padding_unchanged": true,
+        "tail_unchanged": true,
+        "reservation_unchanged": true,
+        "verified_pixels": 0
+      }
+    },
+    "ndk": "r29",
+    "api": 33,
+    "original_outputs": {
+      "arm64-v8a/gralloc.dandelion.so": {
+        "file": "arm64-v8a/gralloc.dandelion.so",
+        "sha256": "b768a46e7424321f4b203af710907e1cb79e6c536331711ede2e1bf9417f7280",
+        "bytes": 18096,
+        "abi": "arm64-v8a",
+        "needed": [
+          "libdl.so",
+          "libc.so"
+        ]
+      },
+      "test64": {
+        "file": "test64",
+        "sha256": "b511a892c691425fe32d820f827c626c6d3b60455178a185ff30e592a6e6d78a",
+        "bytes": 1961360,
+        "abi": "arm64-v8a",
+        "needed": []
+      },
+      "armeabi-v7a/gralloc.dandelion.so": {
+        "file": "armeabi-v7a/gralloc.dandelion.so",
+        "sha256": "e069c906c63ffaf2f756e67df875f820d47576f8d1b9a804dec4a633867d1a75",
+        "bytes": 15716,
+        "abi": "armeabi-v7a",
+        "needed": [
+          "libdl.so",
+          "libc.so"
+        ]
+      },
+      "test32": {
+        "file": "test32",
+        "sha256": "b334921400bd975a20ef5a3226fc6958953bb02f842a28d3aadcefb9c17c1494",
+        "bytes": 1503840,
+        "abi": "armeabi-v7a",
+        "needed": []
+      }
+    },
+    "sources": {
+      "linear.c": "33b1b2c5347d381a7787ed6177e7aa89ba6c749b50e185456127a80e1e923f75",
+      "panel.c": "b55fcc09c743a4a66605f80994eb82606aa7b7e21ee7612cb9c4af4fd4ab69f6",
+      "display.h": "67af8db4c92b46bd728c6b0cfac20e4d202ef6c0c6a4b695684f64559e4b2fe9",
+      "test.c": "ba57354236eea170c37297905d6edd4d92b5d2787fa25f5f42a95df59c767d14",
+      "fbdev.h": "2fc3280ca5c2db2b6915437a5a4f573e8803f6ee351f4021ef276b95a9b8f04b",
+      "fbdev.c": "40361dd8db0e74004a30b563820a248b72c92a5658bf5282eaf56ed81b38ae43",
+      "fb_format.c": "0e53f03eb5e60ac8fa817d6838163af4e7d7ec27bd2b9cb00ff30b622a92c9b2",
+      "fb_format.h": "4f83c5586cbad3eb5bbfe9422c6818e4e3ac2c73f39827d3d5c5dd0e110dfb01",
+      "init.c": "56976c44dca4dc05a0758fbc2dc1fa475c39d3f867a83fc467e19e4a61ed8f79"
+    }
+  },
+  "T162": {
+    "kind": "link only; no guest result",
+    "client_sha256": "959ce0e2b18df66a054dfe8a1aae7460b5d08564d3b2e3ee6146b524ee959ad6",
+    "adapter_sha256": "0f7b156a6fc7af318e16fbbbafd5d9e86acf0569b9c37382bb7ccdf57a84013e",
+    "adapter_object_bytes": 504,
+    "runtime_verified": false
+  }
+}

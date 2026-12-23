@@ -8,10 +8,15 @@
 
 ### Latest progress
 
-**The Redmi 9A reaches Android `post-fs-data` on Linux 6.12.97, but not the home screen.** The same Android 13 installation reached an interactive desktop with the original 4.19.127 kernel. This repository contains bring-up experiments, not a ROM.
+**The Redmi 9A physically displayed its running Linux 6.12.97 version. Android 13 Settings is still blocked.** A diskless PID 1 drew the diagnostic, not Android. The same Android installation reached the desktop on the original 4.19.127 kernel. This is a bring-up repository, not a ROM.
+
+[Display investigation and open questions](docs/80-round12-t156-forensics-v6-fdt-rebuild-t157-scaffold-and-gles-720p-recovery.md) · [Prototype sources](scripts/display/) · [Selected measurements](scripts/display/results.json)
 
 | Evidence | Result | Still unverified |
 |---|---|---|
+| **Phone · T160** | The photo and `uname` agree on `6.12.97`, build `#145`, AArch64 and 555 ms. The kernel registered one 720 × 1600 `simplefb`. | Native DSI takeover, Android windows and touch. |
+| **QEMU · T161** | A 32-bit producer and a 64-bit consumer shared DMA-BUFs. All 1,152,000 final pixels matched; no padding or tail changed. | Binder, HIDL mapper/allocator, EGL and SurfaceFlinger. T162 linked but did not complete a runtime test. |
+| **Phone · T139 / T144** | [Temporary RAM `/data`](docs/68-t139-hardware-fresh-data-and-sigabrt-blockers.md) got past `init_user0`. [The vendor HWC aborted](docs/70-t144-hardware-hwc-tombstone-and-constructor-root.md) in `DispDevice` during construction. | Existing encrypted data, a working graphics stack, and the other OMX and `vold` failures. |
 | **Device · T116 `#95` · 2026-12-22** | All six observed Keymaster replies had `error_code=0`. `keystore2` still exited 1, and `vold` reported a version mismatch before `init_user0` exited 25. | Who requested the exit, user 0 storage and a complete Android boot. |
 | **Device · T104b `#102` / T105 HIE v3 `#98`** | A cold, encrypted one-byte read completed without an I/O error. A separate vendor-format check matched the expected marker and padding across all eight 512-byte units of page 0. | Later pages, writes on the phone and compatibility with the original kernel. The check did not change what `vold` read. |
 | **Device · T105 FB `#103`** | The tester saw color bars. The early framebuffer probe read back the 720 × 1600 pattern with zero pixel mismatches. | Continuous scanout, native DSI, touch, SurfaceFlinger and the launcher. |
@@ -106,10 +111,15 @@ Keep `out/`, raw logs, images, identifiers and user data private. Historical not
 
 ### 最新进展
 
-**Redmi 9A 在 Linux 6.12.97 上已进入 Android 的 `post-fs-data` 阶段，尚未进入桌面。** 同一套 Android 13 使用原 4.19.127 内核可以进入可操作桌面。本仓库提供移植实验材料，不是可刷入日用的 ROM。
+**Redmi 9A 真机已显示正在运行的 Linux 6.12.97 版本，尚未进入 Android 13 设置页。** 屏幕由无盘 PID 1 诊断程序绘制，不是 Android 界面。同一套 Android 13 使用原 4.19.127 内核可以进入可操作桌面。本仓库提供移植实验材料，不是可刷入日用的 ROM。
+
+[显示实验与待解问题](docs/80-round12-t156-forensics-v6-fdt-rebuild-t157-scaffold-and-gles-720p-recovery.md) · [原型源码](scripts/display/) · [脱敏结果](scripts/display/results.json)
 
 | 验证环境 | 观察结果 | 尚未验证 |
 |---|---|---|
+| **实机 · T160** | 照片与 `uname` 回传的 `6.12.97`、`#145`、AArch64 和 555 ms 吻合。内核注册了一个 720 × 1600 的 `simplefb`。 | 原生 DSI 接管、Android 窗口及触控。 |
+| **QEMU · T161** | 32 位生产端与 64 位消费端共享 DMA-BUF，最终帧 1,152,000 个像素全匹配，行尾、保留尾区均未变。 | Binder、HIDL 映射及分配服务、EGL 与 SurfaceFlinger。T162 仅链接成功，运行未通过验收。 |
+| **实机 · T139 / T144** | [RAM 临时数据卷](docs/68-t139-hardware-fresh-data-and-sigabrt-blockers.md)让 `init_user0` 成功。[厂商 HWC](docs/70-t144-hardware-hwc-tombstone-and-constructor-root.md) 在 `DispDevice` 构造时终止。 | 原有加密数据、完整图形栈，以及另外发生的 OMX、`vold` 异常。 |
 | **实机 · T116 `#95` · 2026-12-22** | 观测到的 6 条 Keymaster 回复均为 `error_code=0`。`keystore2` 仍以状态 1 退出，`vold` 报版本不匹配，随后 `init_user0` 退出 25。 | 谁发起了退出、用户 0 的存储是否可用，以及 Android 能否完整启动。 |
 | **实机 · T104b `#102` / T105 HIE v3 `#98`** | 加密文件的单字节冷读未报 I/O 错误。独立的厂商格式探针核对了第 0 页全部 8 个 512 字节单元，版本标记和填充均符合预期。 | 后续页、实机写入及与原内核的互读。探针未改变 `vold` 读到的内容。 |
 | **实机 · T105 FB `#103`** | 测试者在屏幕上看到彩条。早期帧缓冲探针回读 720 × 1600 图案，像素不匹配数为 0。 | 持续扫描输出、原生 DSI、触控、SurfaceFlinger 和桌面。 |
