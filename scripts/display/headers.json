@@ -1,0 +1,54 @@
+{
+  "hardware/fb.h": {
+    "url": "https://android.googlesource.com/platform/hardware/libhardware/+/refs/tags/android-13.0.0_r1/include/hardware/fb.h",
+    "sha256": "2b23a40596f20c85d59dda0bd68869be87019043f99f6360a0bcc2814353870f"
+  },
+  "hardware/gralloc.h": {
+    "url": "https://android.googlesource.com/platform/hardware/libhardware/+/refs/tags/android-13.0.0_r1/include/hardware/gralloc.h",
+    "sha256": "bd4610235a828b30c8d850be07e51375744ba2f6133f16cd7e10d7fe618806e6"
+  },
+  "hardware/hardware.h": {
+    "url": "https://android.googlesource.com/platform/hardware/libhardware/+/refs/tags/android-13.0.0_r1/include/hardware/hardware.h",
+    "sha256": "05cc2f0108d6c87e36384380559943d34acd104e3c2ade9aeba4415cfb23aee8"
+  },
+  "cutils/native_handle.h": {
+    "url": "https://android.googlesource.com/platform/system/core/+/refs/tags/android-13.0.0_r1/libcutils/include/cutils/native_handle.h",
+    "sha256": "274d7252085f24c975191eb07f209166a78aa1d92d6a7a1f32a84b9b6ae4a42d"
+  },
+  "system/graphics.h": {
+    "url": "https://android.googlesource.com/platform/system/core/+/refs/tags/android-13.0.0_r1/libsystem/include/system/graphics.h",
+    "sha256": "3ad78e6b394e080fb034e1ae4ff6f893e2ecf6c093235990b3d9e8d0daf8250d"
+  },
+  "system/graphics-base.h": {
+    "url": "https://android.googlesource.com/platform/system/core/+/refs/tags/android-13.0.0_r1/libsystem/include/system/graphics-base.h",
+    "sha256": "58dadf516c74c48ebf0ca652f5eb5fb15a0f432fe7b4d18888bf36b42444fa4a"
+  },
+  "system/graphics-base-v1.0.h": {
+    "url": "https://android.googlesource.com/platform/system/core/+/refs/tags/android-13.0.0_r1/libsystem/include/system/graphics-base-v1.0.h",
+    "sha256": "1950723d8660b2c00cf5685f51031e79af0814ad4c00b94ef48caf4af3646d1f"
+  },
+  "system/graphics-base-v1.1.h": {
+    "url": "https://android.googlesource.com/platform/system/core/+/refs/tags/android-13.0.0_r1/libsystem/include/system/graphics-base-v1.1.h",
+    "sha256": "8e22bfdc66a7ec548e972238b53e827574303ea3c066a7cd4e9708159b5b6d39"
+  },
+  "system/graphics-base-v1.2.h": {
+    "url": "https://android.googlesource.com/platform/system/core/+/refs/tags/android-13.0.0_r1/libsystem/include/system/graphics-base-v1.2.h",
+    "sha256": "1c22b50c060d6e9709b1e68ffc0d4a5d309166d640620f3f21ddc12d62a5c226"
+  },
+  "system/graphics-sw.h": {
+    "url": "https://android.googlesource.com/platform/system/core/+/refs/tags/android-13.0.0_r1/libsystem/include/system/graphics-sw.h",
+    "sha256": "957e089937f69aee425c4a2de7995ab42bfbee606567963af625fa429e7f5497"
+  },
+  "hardware/hwcomposer2.h": {
+    "url": "https://android.googlesource.com/platform/hardware/libhardware/+/refs/tags/android-13.0.0_r1/include/hardware/hwcomposer2.h",
+    "sha256": "b9692465ab7cf6991841a60b90cccbd32fe534ca93f48721d665f8a0f3d47260"
+  },
+  "hardware/hwcomposer_defs.h": {
+    "url": "https://android.googlesource.com/platform/hardware/libhardware/+/refs/tags/android-13.0.0_r1/include/hardware/hwcomposer_defs.h",
+    "sha256": "231a19dc77192167118007157e83ab40f825857e7a9cee497111fb45e4b3c46e"
+  },
+  "hwc2onfbadapter/HWC2OnFbAdapter.h": {
+    "url": "https://android.googlesource.com/platform/hardware/interfaces/+/refs/tags/android-13.0.0_r1/graphics/composer/2.1/utils/hwc2onfbadapter/include/hwc2onfbadapter/HWC2OnFbAdapter.h",
+    "sha256": "fc2caf12e18ba9d7312b00c805a7777c0b5dfdf7d6e20c99ed9f91c2000353e1"
+  }
+}
