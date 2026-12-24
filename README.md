@@ -8,13 +8,17 @@
 
 ### Latest progress
 
-**The Redmi 9A physically displayed its running Linux 6.12.97 version. Android 13 Settings is still blocked.** A diskless PID 1 drew the diagnostic, not Android. The same Android installation reached the desktop on the original 4.19.127 kernel. This is a bring-up repository, not a ROM.
+**2026-12-24 · T169 — first Android 13 desktop on the phone.** A real Redmi 9A booted a **Redroid 13 ARM64 lab userspace with Linux `6.12.97` `#150`** and reached `sys.boot_completed=1`. Android Settings shows `6.12.97-gf9211ef4472f-dirty #150 Thu Dec 24 16:38:32 CST 2026`. Android-rendered frames were written to the kernel framebuffer through `screencap | cap2fb`; the retained `/dev/fb0` dumps match the published desktop and Gallery screenshots in all 4,608,000 visible bytes. RFB touch injection through `redroid vinput` opened Gallery.
 
-[Display investigation and open questions](docs/80-round12-t156-forensics-v6-fdt-rebuild-t157-scaffold-and-gles-720p-recovery.md) · [Prototype sources](scripts/display/) · [Selected measurements](scripts/display/results.json)
+**Lab boundary:** this is a Redroid-based environment requiring a separately prepared userdata rootfs, **not a custom ROM or flashable ZIP**. VNC video output is still black. Bluetooth HAL remains crash-looping; calls, SIM/modem, audio, camera and other phone hardware are not working claims. The read-write MMC gate is for this disposable lab boot only.
+
+[T169 report, evidence and limitations](docs/81-t169-android13-redroid-desktop.md) · [Sources and offline checks](tools/t169/) · [Kernel delta and configs](kernel/t169/) · [Screenshots and SHA-256](docs/assets/t169/SHA256SUMS)
 
 | Evidence | Result | Still unverified |
 |---|---|---|
-| **Phone · T160** | The photo and `uname` agree on `6.12.97`, build `#145`, AArch64 and 555 ms. The kernel registered one 720 × 1600 `simplefb`. | Native DSI takeover, Android windows and touch. |
+| **Phone · T169 `#150` · 2026-12-24** | A Redroid 13 ARM64 userspace booted to `sys.boot_completed=1`; Settings shows Android 13, the `6.12.97` `#150` kernel version above and build `redroid_arm64-userdebug 13 TQ3A.230805.001.S1`. | Phone hardware/features, production security and long-term stability. The kernel tree is dirty and the rootfs is lab-provisioned. |
+| **Phone · T169 framebuffer and input** | `cap2fb` presented 720x1600 Android frames to `/dev/fb0`; desktop and Gallery readbacks had zero differing visible bytes. A captured `BTN_TOUCH` on `redroid vinput` opened Gallery. | VNC video remains black (`RfbServer` EGLImage error). No native DSI takeover. The Settings kernel screenshot is not claimed as an exact fb readback match. |
+| **Previous milestone · T160 · 2026-12-23** | The photo and `uname` agree on `6.12.97`, build `#145`, AArch64 and 555 ms. The kernel registered one 720 × 1600 `simplefb`. At that point Android 13 Settings was still blocked; a diskless PID 1 drew the diagnostic, not Android. | Native DSI takeover, Android windows and touch. |
 | **QEMU · T161** | A 32-bit producer and a 64-bit consumer shared DMA-BUFs. All 1,152,000 final pixels matched; no padding or tail changed. | Binder, HIDL mapper/allocator, EGL and SurfaceFlinger. T162 linked but did not complete a runtime test. |
 | **Phone · T139 / T144** | [Temporary RAM `/data`](docs/68-t139-hardware-fresh-data-and-sigabrt-blockers.md) got past `init_user0`. [The vendor HWC aborted](docs/70-t144-hardware-hwc-tombstone-and-constructor-root.md) in `DispDevice` during construction. | Existing encrypted data, a working graphics stack, and the other OMX and `vold` failures. |
 | **Device · T116 `#95` · 2026-12-22** | All six observed Keymaster replies had `error_code=0`. `keystore2` still exited 1, and `vold` reported a version mismatch before `init_user0` exited 25. | Who requested the exit, user 0 storage and a complete Android boot. |
@@ -53,6 +57,7 @@
 | Device-encrypted storage | [T97 reader](patches/t97-f2fs-de-read.patch) · [T100 mount path](patches/t100-f2fs-mounted-read.patch) · [T101 executable](patches/t101-f2fs-vold-exe.patch) · [T102 mapping](patches/t102-f2fs-de-mapping.patch) · [T104 I/O](patches/t104-f2fs-de-io.patch) · [T104b size](patches/t104b-f2fs-size.patch) | [Read evidence](scripts/de-read-evidence.py) · [Read controls](scripts/qemu-de-read.py) · [Mount controls](scripts/qemu-de-mount.py) · [vold guard](scripts/qemu-vold-guard.py) |
 | TEE and Keymaster | [Beanpod dependency](docs/51-keymaster-beanpod-microtrust-tee-gap.md) · [T63 device](docs/56-teei-t63-hardware.md) · [T64 client](docs/57-teei-kernel-client-and-loader.md) · [T67 device](docs/60-t67-teei-empty-memref-hardware.md) | [T68 stages](patches/t68-teei-load-stages.patch) · [T75 source](patches/t75-teei-load-source.patch) · [T89 offset](patches/t89-teei-shm-offset.patch) · [T91 bounds](patches/t91-teei-shm-guards.patch) · [Loader evidence](scripts/teei-load-evidence.py) |
 | Binder and Keymaster replies | [T98 opener hints](patches/t98-binder-opener-hints.patch) · [T105 Soter](patches/t105-teei-replies.patch) · [T115 typed metadata](patches/t115-teei-reply-meta.patch) · [T116 status](patches/t116-teei-reply-status.patch) | [Binder controls](scripts/qemu-binder.py) · [VFS round trip](scripts/test-teei-vfs-roundtrip.py) |
+| Android 13 desktop | [T169 Redroid desktop on `#150`](docs/81-t169-android13-redroid-desktop.md) | [Loader and VNC tunnel](tools/t169/) · [`cap2fb`](tools/t169/cap2fb/) · [T166/`#150` kernel delta and configs](kernel/t169/) · [Screenshots](docs/assets/t169/SHA256SUMS) |
 | Display | [T54 clocks](docs/22-t54-hardware-result.md) · [T94 DMA control](patches/t94-dandelion-display-dma-control.patch) · [T95 Xinli](kernel/panel-xinli-nt36525b.c) · [T96 LK handoff](patches/t96-dandelion-lkfb.patch) · [T103 KMS](patches/t103-dandelion-lkdrm.patch) | [Board builder](scripts/build-display-dtb.py) · [Panel bus](scripts/qemu-xinli.py) · [Framebuffer](scripts/qemu-lkfb.py) · [Frame evidence](scripts/lkfb-evidence.py) · [DRM / PRIME](scripts/qemu-lkdrm.py) · [T105 color bars](scripts/t105-fb-init.c) |
 | Offline drivers | [T66 PSI and cgroups](docs/59-pressure-cgroups-qemu.md) · [Display foundation](patches/tc62-display-foundation.notes.md) · [DRM core](patches/tc63-drm-core.notes.md) | [CMDQ](scripts/test-cmdq-power.py) · [DMA](scripts/qemu-gem-dma.py) · [VKMS, QEMU only](scripts/qemu-vkms.py) · [BTF](scripts/test-btf-image.py) |
 
@@ -111,13 +116,17 @@ Keep `out/`, raw logs, images, identifiers and user data private. Historical not
 
 ### 最新进展
 
-**Redmi 9A 真机已显示正在运行的 Linux 6.12.97 版本，尚未进入 Android 13 设置页。** 屏幕由无盘 PID 1 诊断程序绘制，不是 Android 界面。同一套 Android 13 使用原 4.19.127 内核可以进入可操作桌面。本仓库提供移植实验材料，不是可刷入日用的 ROM。
+**2026-12-24 · T169 — Redmi 9A 真机首次进入 Android 13 桌面。** 真机以 **Linux `6.12.97` `#150`** 启动了 **Redroid 13 ARM64 实验用户空间**，达到 `sys.boot_completed=1`。Android 设置页显示 `6.12.97-gf9211ef4472f-dirty #150 Thu Dec 24 16:38:32 CST 2026`。Android 渲染帧经 `screencap | cap2fb` 写入内核 framebuffer；保留的 `/dev/fb0` 回读与已发布的桌面、Gallery 截图在全部 4,608,000 个可见字节上完全一致。RFB 触摸注入经 `redroid vinput` 打开了 Gallery。
 
-[显示实验与待解问题](docs/80-round12-t156-forensics-v6-fdt-rebuild-t157-scaffold-and-gles-720p-recovery.md) · [原型源码](scripts/display/) · [脱敏结果](scripts/display/results.json)
+**实验边界：**这是依赖另外准备的 userdata rootfs 的 Redroid 实验环境，**不是定制 ROM，也不是可刷入 ZIP**。VNC 视频输出仍为黑屏，蓝牙 HAL 仍循环崩溃；不声称通话、SIM/基带、音频、相机等手机硬件已工作。可写 MMC 放行仅适用于该一次性实验启动。
+
+[T169 报告、证据与限制](docs/81-t169-android13-redroid-desktop.md) · [源码与离线检查](tools/t169/) · [内核增量与配置](kernel/t169/) · [截图及 SHA-256](docs/assets/t169/SHA256SUMS)
 
 | 验证环境 | 观察结果 | 尚未验证 |
 |---|---|---|
-| **实机 · T160** | 照片与 `uname` 回传的 `6.12.97`、`#145`、AArch64 和 555 ms 吻合。内核注册了一个 720 × 1600 的 `simplefb`。 | 原生 DSI 接管、Android 窗口及触控。 |
+| **实机 · T169 `#150` · 2026-12-24** | Redroid 13 ARM64 用户空间启动并达到 `sys.boot_completed=1`；设置页显示 Android 13、上述 `6.12.97` `#150` 内核版本及 `redroid_arm64-userdebug 13 TQ3A.230805.001.S1`。 | 手机硬件功能、生产级安全性和长期稳定性。内核树有未提交改动，rootfs 为实验准备。 |
+| **实机 · T169 framebuffer 与输入** | `cap2fb` 将 720x1600 Android 画面呈现在 `/dev/fb0`；桌面与 Gallery 回读的可见字节差异均为 0。捕获到 `redroid vinput` 上的 `BTN_TOUCH` 后 Gallery 被打开。 | VNC 视频仍为黑屏（`RfbServer` 的 EGLImage 错误）；未接管原生 DSI。不声称 Settings 内核版本截屏与 fb 回读逐字节一致。 |
+| **上一里程碑 · T160 · 2026-12-23** | 照片与 `uname` 回传的 `6.12.97`、`#145`、AArch64 和 555 ms 吻合。内核注册了一个 720 × 1600 的 `simplefb`。当时尚未进入 Android 13 设置页，屏幕由无盘 PID 1 诊断程序绘制，不是 Android 界面。 | 原生 DSI 接管、Android 窗口及触控。 |
 | **QEMU · T161** | 32 位生产端与 64 位消费端共享 DMA-BUF，最终帧 1,152,000 个像素全匹配，行尾、保留尾区均未变。 | Binder、HIDL 映射及分配服务、EGL 与 SurfaceFlinger。T162 仅链接成功，运行未通过验收。 |
 | **实机 · T139 / T144** | [RAM 临时数据卷](docs/68-t139-hardware-fresh-data-and-sigabrt-blockers.md)让 `init_user0` 成功。[厂商 HWC](docs/70-t144-hardware-hwc-tombstone-and-constructor-root.md) 在 `DispDevice` 构造时终止。 | 原有加密数据、完整图形栈，以及另外发生的 OMX、`vold` 异常。 |
 | **实机 · T116 `#95` · 2026-12-22** | 观测到的 6 条 Keymaster 回复均为 `error_code=0`。`keystore2` 仍以状态 1 退出，`vold` 报版本不匹配，随后 `init_user0` 退出 25。 | 谁发起了退出、用户 0 的存储是否可用，以及 Android 能否完整启动。 |
@@ -156,6 +165,7 @@ Keep `out/`, raw logs, images, identifiers and user data private. Historical not
 | 设备加密存储 | [T97 读取](patches/t97-f2fs-de-read.patch) · [T100 挂载路径](patches/t100-f2fs-mounted-read.patch) · [T101 可执行文件](patches/t101-f2fs-vold-exe.patch) · [T102 映射](patches/t102-f2fs-de-mapping.patch) · [T104 I/O](patches/t104-f2fs-de-io.patch) · [T104b 体积控制](patches/t104b-f2fs-size.patch) | [读取取证](scripts/de-read-evidence.py) · [读取对照](scripts/qemu-de-read.py) · [挂载对照](scripts/qemu-de-mount.py) · [vold 检查](scripts/qemu-vold-guard.py) |
 | TEE 与 Keymaster | [Beanpod 依赖](docs/51-keymaster-beanpod-microtrust-tee-gap.md) · [T63 实机](docs/56-teei-t63-hardware.md) · [T64 客户端](docs/57-teei-kernel-client-and-loader.md) · [T67 实机](docs/60-t67-teei-empty-memref-hardware.md) | [T68 阶段](patches/t68-teei-load-stages.patch) · [T75 来源](patches/t75-teei-load-source.patch) · [T89 偏移](patches/t89-teei-shm-offset.patch) · [T91 边界](patches/t91-teei-shm-guards.patch) · [加载取证](scripts/teei-load-evidence.py) |
 | Binder 与 Keymaster 回复 | [T98 打开者提示](patches/t98-binder-opener-hints.patch) · [T105 Soter](patches/t105-teei-replies.patch) · [T115 参数元数据](patches/t115-teei-reply-meta.patch) · [T116 状态](patches/t116-teei-reply-status.patch) | [Binder 对照](scripts/qemu-binder.py) · [VFS 往返](scripts/test-teei-vfs-roundtrip.py) |
+| Android 13 桌面 | [T169 在 `#150` 上启动 Redroid 桌面](docs/81-t169-android13-redroid-desktop.md) | [加载器与 VNC 隧道](tools/t169/) · [`cap2fb`](tools/t169/cap2fb/) · [T166/`#150` 内核增量与配置](kernel/t169/) · [截图](docs/assets/t169/SHA256SUMS) |
 | 显示 | [T54 时钟](docs/22-t54-hardware-result.md) · [T94 DMA 对照](patches/t94-dandelion-display-dma-control.patch) · [T95 Xinli](kernel/panel-xinli-nt36525b.c) · [T96 LK 交接](patches/t96-dandelion-lkfb.patch) · [T103 KMS](patches/t103-dandelion-lkdrm.patch) | [板树构建](scripts/build-display-dtb.py) · [面板总线](scripts/qemu-xinli.py) · [帧缓冲](scripts/qemu-lkfb.py) · [帧缓冲取证](scripts/lkfb-evidence.py) · [DRM / PRIME](scripts/qemu-lkdrm.py) · [T105 彩条](scripts/t105-fb-init.c) |
 | 离线驱动 | [T66 PSI 与 cgroup](docs/59-pressure-cgroups-qemu.md) · [显示基础](patches/tc62-display-foundation.notes.md) · [DRM 核心](patches/tc63-drm-core.notes.md) | [CMDQ](scripts/test-cmdq-power.py) · [DMA](scripts/qemu-gem-dma.py) · [仅限 QEMU 的 VKMS](scripts/qemu-vkms.py) · [BTF](scripts/test-btf-image.py) |
 
