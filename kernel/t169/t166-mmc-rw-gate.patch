@@ -1,0 +1,53 @@
+--- a/drivers/mmc/core/block.c
++++ b/drivers/mmc/core/block.c
+@@ -2516,7 +2516,14 @@
+ 
+ static inline int mmc_blk_readonly(struct mmc_card *card)
+ {
+-	return 1;
++	/*
++	 * T119 forced every MMC block disk read-only. T166 restores the normal
++	 * capability-based result only for the explicitly marked Redroid lab boot.
++	 */
++	if (saved_command_line && strstr(saved_command_line, "androidboot.hardware=redroid"))
++		return 0;
++	return mmc_card_readonly(card) ||
++	       !(card->csd.cmdclass & CCC_BLOCK_WRITE);
+ }
+ 
+ static struct mmc_blk_data *mmc_blk_alloc_req(struct mmc_card *card,
+--- a/drivers/mmc/core/core.c
++++ b/drivers/mmc/core/core.c
+@@ -250,6 +250,10 @@
+ 
+ static bool t119_reject_mrq(const struct mmc_request *mrq)
+ {
++	/* T166: the Redroid lab boot opts out of the T119 write lock. */
++	if (saved_command_line && strstr(saved_command_line, "androidboot.hardware=redroid"))
++		return false;
++
+ 	/* CQE data requests need not carry a command. CMD19 tests the bus only. */
+ 	if (mrq->data && (mrq->data->flags & MMC_DATA_WRITE) &&
+ 	    (!mrq->cmd || mrq->cmd->opcode != MMC_BUS_TEST_W))
+--- a/drivers/mmc/core/queue.c
++++ b/drivers/mmc/core/queue.c
+@@ -7,6 +7,8 @@
+ #include <linux/module.h>
+ #include <linux/blkdev.h>
+ #include <linux/freezer.h>
++#include <linux/init.h>
++#include <linux/string.h>
+ #include <linux/scatterlist.h>
+ #include <linux/dma-mapping.h>
+ #include <linux/backing-dev.h>
+@@ -245,7 +247,9 @@
+ 	blk_status_t ret;
+ 
+ 	/* Disk read-only flags alone would not cover passthrough or discard. */
+-	if (req_op(req) != REQ_OP_READ) {
++	if (!(saved_command_line &&
++	      strstr(saved_command_line, "androidboot.hardware=redroid")) &&
++	    req_op(req) != REQ_OP_READ) {
+ 		pr_notice_once("T119: blocked non-read MMC request op=%u\n", req_op(req));
+ 		return BLK_STS_IOERR;
+ 	}
