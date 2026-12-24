@@ -1,0 +1,9 @@
+service vendor.t164cap /system/bin/sh /vendor/bin/t164-cap2fb.sh
+    user root
+    group root graphics
+    class main
+    disabled
+    stdio_to_kmsg
+
+on property:sys.boot_completed=1
+    start vendor.t164cap
