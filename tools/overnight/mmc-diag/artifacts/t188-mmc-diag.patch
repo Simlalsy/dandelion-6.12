@@ -1,0 +1,124 @@
+--- /mnt/f/9a/work/overnight/t188-mmc-diag/evidence/mtk-sd-original.c	2026-12-25 01:13:24.308292300 +0800
++++ /mnt/f/9a/work/overnight/t188-mmc-diag/workfiles/mtk-sd.c	2026-12-25 01:20:41.971995000 +0800
+@@ -36,6 +36,7 @@
+ 
+ #define MAX_BD_NUM          1024
+ #define MSDC_NR_CLOCKS      3
++#define MSDC_DIAG_PREFIX    "T188_MMC"
+ 
+ /*--------------------------------------------------------------------------*/
+ /* Common Definition                                                        */
+@@ -1220,6 +1221,7 @@
+ 	bool sbc_error;
+ 	unsigned long flags;
+ 	u32 *rsp;
++	u32 intsts = 0, inten = 0, sdc_sts = 0;
+ 
+ 	if (mrq->sbc && cmd == mrq->cmd &&
+ 	    (events & (MSDC_INT_ACMDRDY | MSDC_INT_ACMDCRCERR
+@@ -1256,6 +1258,9 @@
+ 	}
+ 
+ 	if (!sbc_error && !(events & MSDC_INT_CMDRDY)) {
++		intsts = readl(host->base + MSDC_INT);
++		inten = readl(host->base + MSDC_INTEN);
++		sdc_sts = readl(host->base + SDC_STS);
+ 		if ((events & MSDC_INT_CMDTMO && !host->hs400_tuning) ||
+ 		    (!mmc_op_tuning(cmd->opcode) && !host->hs400_tuning))
+ 			/*
+@@ -1273,10 +1278,12 @@
+ 		}
+ 	}
+ 	if (cmd->error)
+-		dev_dbg(host->dev,
+-				"%s: cmd=%d arg=%08X; rsp %08X; cmd_error=%d\n",
+-				__func__, cmd->opcode, cmd->arg, rsp[0],
+-				cmd->error);
++		dev_err_ratelimited(host->dev,
++			MSDC_DIAG_PREFIX " cmd error: %s opcode=%u arg=0x%08x error=%d host_error=0x%x events=0x%08x int=0x%08x inten=0x%08x sdc_sts=0x%08x rsp0=0x%08x timing=%u mclk=%u\n",
++			mmc_hostname(mmc_from_priv(host)),
++			(unsigned int)cmd->opcode, cmd->arg, cmd->error,
++			(unsigned int)host->error, (u32)events, intsts, inten,
++			sdc_sts, rsp[0], (unsigned int)host->timing, host->mclk);
+ 
+ 	msdc_cmd_next(host, mrq, cmd);
+ 	return true;
+@@ -1437,11 +1444,13 @@
+ 	struct mmc_command *stop;
+ 	unsigned long flags;
+ 	bool done;
++	bool failed;
+ 	unsigned int check_data = events &
+ 	    (MSDC_INT_XFER_COMPL | MSDC_INT_DATCRCERR | MSDC_INT_DATTMO
+ 	     | MSDC_INT_DMA_BDCSERR | MSDC_INT_DMA_GPDCSERR
+ 	     | MSDC_INT_DMA_PROTECT);
+ 	u32 val;
++	u32 intsts = 0, inten = 0, dma_cfg = 0, dma_ctrl = 0, sdc_sts = 0;
+ 	int ret;
+ 
+ 	spin_lock_irqsave(&host->lock, flags);
+@@ -1457,18 +1466,41 @@
+ 	if (check_data || (stop && stop->error)) {
+ 		dev_dbg(host->dev, "DMA status: 0x%8X\n",
+ 				readl(host->base + MSDC_DMA_CFG));
++		failed = !((events & MSDC_INT_XFER_COMPL) &&
++			   (!stop || !stop->error));
++		if (failed) {
++			intsts = readl(host->base + MSDC_INT);
++			inten = readl(host->base + MSDC_INTEN);
++			dma_cfg = readl(host->base + MSDC_DMA_CFG);
++			dma_ctrl = readl(host->base + MSDC_DMA_CTRL);
++			sdc_sts = readl(host->base + SDC_STS);
++		}
+ 		sdr_set_field(host->base + MSDC_DMA_CTRL, MSDC_DMA_CTRL_STOP,
+ 				1);
+ 
+ 		ret = readl_poll_timeout_atomic(host->base + MSDC_DMA_CTRL, val,
+ 						!(val & MSDC_DMA_CTRL_STOP), 1, 20000);
+ 		if (ret)
+-			dev_dbg(host->dev, "DMA stop timed out\n");
++			dev_err_ratelimited(host->dev,
++				MSDC_DIAG_PREFIX " DMA stop timeout: %s opcode=%u arg=0x%08x blocks=%u blksz=%u xfer=%u/%u data_error=%d host_error=0x%x events=0x%08x dma_ctrl=0x%08x dma_cfg=0x%08x ret=%d\n",
++				mmc_hostname(mmc_from_priv(host)),
++				(unsigned int)mrq->cmd->opcode, mrq->cmd->arg,
++				data->blocks, data->blksz, data->bytes_xfered,
++				data->blocks * data->blksz, data->error,
++				(unsigned int)host->error, (u32)events, val,
++				readl(host->base + MSDC_DMA_CFG), ret);
+ 
+ 		ret = readl_poll_timeout_atomic(host->base + MSDC_DMA_CFG, val,
+ 						!(val & MSDC_DMA_CFG_STS), 1, 20000);
+ 		if (ret)
+-			dev_dbg(host->dev, "DMA inactive timed out\n");
++			dev_err_ratelimited(host->dev,
++				MSDC_DIAG_PREFIX " DMA inactive timeout: %s opcode=%u arg=0x%08x blocks=%u blksz=%u xfer=%u/%u data_error=%d host_error=0x%x events=0x%08x dma_cfg=0x%08x dma_ctrl=0x%08x ret=%d\n",
++				mmc_hostname(mmc_from_priv(host)),
++				(unsigned int)mrq->cmd->opcode, mrq->cmd->arg,
++				data->blocks, data->blksz, data->bytes_xfered,
++				data->blocks * data->blksz, data->error,
++				(unsigned int)host->error, (u32)events, val,
++				readl(host->base + MSDC_DMA_CTRL), ret);
+ 
+ 		sdr_clr_bits(host->base + MSDC_INTEN, data_ints_mask);
+ 		dev_dbg(host->dev, "DMA stop\n");
+@@ -1486,10 +1518,16 @@
+ 			else if (events & MSDC_INT_DATCRCERR)
+ 				data->error = -EILSEQ;
+ 
+-			dev_dbg(host->dev, "%s: cmd=%d; blocks=%d",
+-				__func__, mrq->cmd->opcode, data->blocks);
+-			dev_dbg(host->dev, "data_error=%d xfer_size=%d\n",
+-				(int)data->error, data->bytes_xfered);
++			dev_err_ratelimited(host->dev,
++				MSDC_DIAG_PREFIX " data error: %s opcode=%u arg=0x%08x timing=%u mclk=%u blocks=%u blksz=%u xfer=%u/%u sg=%u data_error=%d host_error=0x%x events=0x%08x int=0x%08x inten=0x%08x dma_cfg=0x%08x dma_ctrl=0x%08x sdc_sts=0x%08x\n",
++				mmc_hostname(mmc_from_priv(host)),
++				(unsigned int)mrq->cmd->opcode, mrq->cmd->arg,
++				(unsigned int)host->timing, host->mclk,
++				data->blocks, data->blksz, data->bytes_xfered,
++				data->blocks * data->blksz, data->sg_count,
++				data->error, (unsigned int)host->error,
++				(u32)events, intsts, inten, dma_cfg, dma_ctrl,
++				sdc_sts);
+ 		}
+ 
+ 		msdc_data_xfer_next(host, mrq);

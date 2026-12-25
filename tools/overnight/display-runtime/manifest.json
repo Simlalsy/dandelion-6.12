@@ -1,0 +1,54 @@
+{
+  "task": "T172 Redroid raw gralloc handle normalization for host-visible VNC",
+  "status": "offline-built and rootfs-verified; runtime pixels not yet confirmed by worker",
+  "final_so": {
+    "path": "F:/9a/work/t172-display-runtime/final/build/libvnc_ahb_shim.so",
+    "bytes": 17432,
+    "sha256": "487de26aeb92efa77add225f28711fc1bb3eacc807308ab30c34b7d9da6cae54"
+  },
+  "final_raw": {
+    "path": "F:/9a/work/t172-display-runtime/final/rootfs/t172-vnc-fix-root.img",
+    "bytes": 3444244800,
+    "sha256": "de8232d8df16d0b13ea3ab1860a6100b1c82ad5da7c97c6a0825ee225c4f6ab6"
+  },
+  "final_gzip": {
+    "path": "F:/9a/work/t172-display-runtime/final/artifacts/t172-vnc-fix-root.img.gz",
+    "bytes": 714460813,
+    "sha256": "66da3df534c062daff3c69119f4358122c46f422dec478a8c3beeacc512dd9f5",
+    "gzip_test_exit": 0
+  },
+  "source": {
+    "shim": {"path": "F:/9a/work/t172-display-runtime/final/src/vnc_ahb_shim.c", "bytes": 19466, "sha256": "aefa0323284e7ed80820dbc7afee148c9cc36e450356c6ec29980342d7913976"},
+    "rc": {"path": "F:/9a/work/t172-display-runtime/final/rootfs-stage/vncserver.rc", "bytes": 442, "sha256": "c8511e4dcf640fdfebb43494978c7ba554cd1ed4c01982be625dd72088e7b62c"},
+    "build_rootfs": {"path": "F:/9a/work/t172-display-runtime/final/build-rootfs.sh", "bytes": 3361, "sha256": "3ecd1bda2bc6cc4cc5e707a7e45fb4c2890ebe7ad4cd0bca0dc9092af3a5a36a"},
+    "host_test_source": {"path": "F:/9a/work/t172-display-runtime/final/tests/host_test.c", "bytes": 17459, "sha256": "963ccbe8e7af7234a47589291c442948b351013f021056def08ff8952fbfc86a"}
+  },
+  "frozen_diagnostic": {
+    "so_path": "F:/9a/work/t172-display-runtime/build/libvnc_ahb_shim.so",
+    "so_sha256": "2a84e5e86057c9cb38ac21ab2b4ef5f14d4e148cdc60d03cd4492c0f29918ad7",
+    "raw_path": "F:/9a/work/t172-display-runtime/rootfs/t172-vnc-diag-root.img",
+    "raw_sha256": "da941b6a20505104569cd6ed93a675cbee2403fada6a6d8ad1909ddc63395400",
+    "gzip_path": "F:/9a/work/t172-display-runtime/artifacts/t172-vnc-diag-root.img.gz",
+    "gzip_bytes": 714448841,
+    "gzip_sha256": "9181630293486b0614bbb412f550910e12e0c6b1db0ddc880d4447b2b71e11a1"
+  },
+  "observed_runtime_tuple": {
+    "source_log": "F:/9a/work/t171-lead/r5-diag-run1.log",
+    "width": 4612096,
+    "height": 0,
+    "fourcc": "0x34324241",
+    "fd": 12,
+    "offset": 0,
+    "pitch": 88,
+    "seen": "0x3f",
+    "terminated": true,
+    "interpretation": "raw Redroid gralloc private_handle_t: width attr is allocation bytes 0x466000; height is zero; pitch attr is allocator PID 88"
+  },
+  "normalized_geometry": {"width": 720, "height": 1600, "stride_pixels": 720, "pitch_bytes": 2880, "mapped_bytes": 4608000, "allocation_bytes": 4612096},
+  "elf": {"file": "ELF64 AArch64 shared object", "size_bytes": 17432, "bind_now": true, "text_relocations": false, "needed": ["liblog.so", "libdl.so", "libc.so"], "exports": ["eglCreateImageKHR", "glEGLImageTargetTexture2DOES", "glDrawArrays", "glGetError", "glReadPixels"], "property_import": "__system_property_get@LIBC"},
+  "host_tests": {"path": "F:/9a/work/t172-display-runtime/final/evidence/host-test.txt", "checks": 2254, "failures": 0},
+  "rootfs_checks": {"e2fsck": "clean (exit 0) per final/evidence/candidate-fsck.txt", "debugfs_readback_so_sha256": "487de26aeb92efa77add225f28711fc1bb3eacc807308ab30c34b7d9da6cae54", "debugfs_readback_rc_matches_staged": true, "installed_so_mode": "0644 uid=0 gid=2000", "installed_rc_mode": "0644 uid=0 gid=0", "vendor_binaries_unchanged": true},
+  "report": "F:/9a/work/t172-display-runtime/final/REPORT.md",
+  "unresolved": ["No hardware activation or pixel comparison of corrected candidate by this worker", "Tightly packed 2880-byte rows and stride are derived from gralloc disassembly, not yet visually confirmed", "Color channel ordering / row orientation may need client-side correction", "Optional AHB backend still requires runtime ANGLE support for cached AHB and is not used by default direct mode"],
+  "safety": "Worker did not flash, reboot, inject, or modify the phone, original rootfs, deliverable rootfs, or another worker's data."
+}
