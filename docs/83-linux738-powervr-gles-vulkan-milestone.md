@@ -1,7 +1,9 @@
 # Linux 7.3.8 on Redmi 9A: native display, touch, PowerVR GLES and verified hardware Vulkan
 
-**Milestone date:** 2026-12-26  
-**Device:** Xiaomi Redmi 9A (`dandelion`, MediaTek MT6762G/MT6765-class SoC, PowerVR GE8320, ARM64, 6 GB RAM)  
+**Milestone date:** 2026-12-26
+
+**Device:** Xiaomi Redmi 9A (`dandelion`, MediaTek MT6762G/MT6765-class SoC, PowerVR GE8320, ARM64, 6 GB RAM)
+
 **Status:** experimentally usable Redroid 13 desktop with hardware acceleration; not a production firmware, custom ROM or flashable release.
 
 This report supersedes the display, GPU and input boundaries in the T195 and T169 reports. Those earlier stages remain valid history: the physical LCD was black and rendering used software paths. The Linux 7.3.8 bring-up described here has a working physical display path, a working Novatek touch path and vendor PowerVR acceleration.
