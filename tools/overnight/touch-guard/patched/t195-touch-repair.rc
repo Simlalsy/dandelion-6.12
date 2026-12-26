@@ -1,0 +1,11 @@
+# t195: recover the virtual touch event node when vendor uinputd loses its startup race.
+service vendor.t195touch /system/bin/sh /vendor/bin/t195-touch-repair.sh
+    user root
+    group root input
+    class late_start
+    oneshot
+    disabled
+    stdio_to_kmsg
+
+on property:sys.boot_completed=1
+    start vendor.t195touch

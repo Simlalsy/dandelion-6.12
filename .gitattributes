@@ -1,0 +1,5 @@
+# Unified-diff context lines legitimately begin with a space and may carry a blank-line prefix.
+tools/overnight/rtc-kernel/rtc-mt6357-bind.patch whitespace=-trailing-space,-space-before-tab,-blank-at-eof
+tools/overnight/rtc-kernel/change-151.txt whitespace=-trailing-space,-space-before-tab,-blank-at-eof
+tools/overnight/mmc-diag/artifacts/t188-mmc-diag.patch whitespace=-trailing-space,-space-before-tab,-blank-at-eof
+tools/overnight/mmc-diag/artifacts/t188-mmc-fdt.patch whitespace=-trailing-space,-space-before-tab,-blank-at-eof

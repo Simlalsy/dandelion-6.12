@@ -1,0 +1,38 @@
+=== source diff ===
+diff --git a/drivers/rtc/rtc-mt6397.c b/drivers/rtc/rtc-mt6397.c
+index 161706366..539c6cd87 100644
+--- a/drivers/rtc/rtc-mt6397.c
++++ b/drivers/rtc/rtc-mt6397.c
+@@ -341,6 +341,7 @@ static const struct mtk_rtc_data mt6397_rtc_data = {
+ 
+ static const struct of_device_id mt6397_rtc_of_match[] = {
+ 	{ .compatible = "mediatek,mt6323-rtc", .data = &mt6397_rtc_data },
++	{ .compatible = "mediatek,mt6357-rtc", .data = &mt6358_rtc_data },
+ 	{ .compatible = "mediatek,mt6358-rtc", .data = &mt6358_rtc_data },
+ 	{ .compatible = "mediatek,mt6397-rtc", .data = &mt6397_rtc_data },
+ 	{ }
+=== config diff ===
+--- /mnt/e/9a/work/t170-bt/config-before-151	2026-12-24 16:38:05.000000000 +0800
++++ /mnt/e/9a/work/t170-bt/config-151	2026-12-24 18:12:51.000000000 +0800
+@@ -5721,7 +5721,7 @@
+ CONFIG_RTC_DRV_IMX_BBM_SCMI=y
+ CONFIG_RTC_DRV_IMX_SC=m
+ # CONFIG_RTC_DRV_MT2712 is not set
+-# CONFIG_RTC_DRV_MT6397 is not set
++CONFIG_RTC_DRV_MT6397=y
+ # CONFIG_RTC_DRV_MT7622 is not set
+ CONFIG_RTC_DRV_XGENE=y
+ # CONFIG_RTC_DRV_R7301 is not set
+=== resulting config lines ===
+91:CONFIG_HIGH_RES_TIMERS=y
+241:CONFIG_POSIX_TIMERS=y
+336:CONFIG_ARCH_MEDIATEK=y
+569:CONFIG_SUSPEND=y
+577:CONFIG_PM_SLEEP=y
+4410:CONFIG_MFD_MT6397=y
+5590:CONFIG_RTC_CLASS=y
+5724:CONFIG_RTC_DRV_MT6397=y
+=== olddefconfig log ===
+#
+# No change to .config
+#

@@ -1,0 +1,11 @@
+# t185 keyboard-default: seed SHOW_IME_WITH_HARD_KEYBOARD after Android boots.
+service vendor.t185ime /system/bin/sh /vendor/bin/t185-ime-default.sh
+    user root
+    group root system
+    class main
+    oneshot
+    disabled
+    stdio_to_kmsg
+
+on property:sys.boot_completed=1
+    start vendor.t185ime

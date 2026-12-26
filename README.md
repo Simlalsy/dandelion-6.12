@@ -1,156 +1,150 @@
 # dandelion-6.12
 
-**Linux 6.12 on the Redmi 9A — from first kernel boots to a real Android 13 desktop.**
+**Linux 6.12 on the Redmi 9A — from first kernel boots to an Android 13 lab desktop and a provisional overnight stabilization candidate.**
 
-![Linux 6.12.97 #150](https://img.shields.io/badge/Linux-6.12.97%20%23150-0f766e?style=flat-square&logo=linux&logoColor=white)
+![Linux 6.12.97 · provisional #152 candidate](https://img.shields.io/badge/Linux-6.12.97-provisional%20%23152%20candidate-eab308?style=flat-square&logo=linux&logoColor=white)
 ![Android 13 · Redroid ARM64](https://img.shields.io/badge/Android%2013-Redroid%20ARM64-166534?style=flat-square&logo=android&logoColor=white)
-![Status · hardware verified](https://img.shields.io/badge/status-hardware%20verified-16a34a?style=flat-square)
+![Status · provisional lab candidate](https://img.shields.io/badge/status-provisional%20lab%20candidate-eab308?style=flat-square)
 ![Scope · lab bring-up](https://img.shields.io/badge/scope-laboratory%20bring--up-475569?style=flat-square)
 
-| Real Android 13 desktop | Gallery — opened by injected touch | Kernel version inside Android Settings |
+> [!WARNING]
+> **Current status, 2026-12-25: provisional laboratory candidate — not final daily-ready firmware and not a custom ROM.** The latest evidence pairs the temporary **#152 diagnostic kernel**, which negotiates a lower **DDR MMC mode**, with the **t195 guarded-touch lab rootfs**. **The physical LCD remains black. All newly published overnight captures are software VNC readbacks, not photographs or output from the physical panel.** No Internet connectivity is available. #152 is a diagnostic stabilization candidate with strong positive evidence, not a proven durable fix; it has not been promoted to production.
+
+**Retained T169 milestone (2026-12-24): Android 13 on the framebuffer path.** These earlier captures are kept as history. They document Redroid rendering and framebuffer/touch verification, not native physical-panel scanout; later software VNC corrections and the provisional candidate supersede the old homepage status.
+
+| T169 desktop | T169 Gallery after injected touch | T169 kernel version |
 |:---:|:---:|:---:|
-| <img src="docs/assets/t169/redmi9a-desktop.png" width="240" alt="Android 13 home screen rendered on a real Redmi 9A"> | <img src="docs/assets/t169/redmi9a-gallery-after-touch.png" width="240" alt="Gallery Albums screen after RFB touch input was injected"> | <img src="docs/assets/t169/redmi9a-kernel-version.png" width="240" alt="Android Settings showing Linux 6.12.97-gf9211ef4472f-dirty build 150"> |
-| **Redmi 9A · 720 × 1600**<br>Colorful Launcher3 home screen. The physical `/dev/fb0` readback matches this PNG in every visible byte. | **Touch verified end-to-end**<br>Pointer input opens Gallery; its framebuffer readback also matches the PNG with zero differing visible bytes. | **`6.12.97-gf9211ef4472f-dirty`**<br>`#150 Thu Dec 24 16:38:32 CST 2026` — captured from the device's firmware-version screen. |
+| <img src="docs/assets/t169/redmi9a-desktop.png" width="240" alt="Archived T169 Android 13 Launcher capture"> | <img src="docs/assets/t169/redmi9a-gallery-after-touch.png" width="240" alt="Archived T169 Gallery Albums after RFB touch"> | <img src="docs/assets/t169/redmi9a-kernel-version.png" width="240" alt="Archived T169 Android Settings showing Linux 6.12.97 #150"> |
 
 [Overview](#english) · [简体中文](#中文) · [Latest progress](#latest-progress) · [Documentation map](#documentation-map) · [Offline checks](#reproduce-the-checks-offline) · [Safety](docs/15-flash-safety.md)
 
 ## English
 
-**dandelion-6.12** is an evidence-first bring-up project for running Linux 6.12 on the Redmi 9A (`dandelion`, MediaTek MT6762G/MT6765, ARM64). It preserves the long path from early kernel and init experiments through display, storage and TEE investigations — and the latest milestone, where the **real phone boots an Android 13 Redroid ARM64 lab userspace and presents a working desktop**.
-
-This is a research log *and* a working prototype. Hardware observations are kept separate from QEMU controls, historical notes and unverified claims.
+**dandelion-6.12** is an evidence-first bring-up record for Linux 6.12 on the Redmi 9A (`dandelion`, MediaTek MT6762G/MT6765, ARM64). It preserves earlier kernel/init/display/storage/TEE work and the T169 Android 13 Redroid lab desktop milestone, while adding the overnight stabilization, crash, keyboard and software-VNC findings. Hardware observations, QEMU controls, offline builds, superseded reports and open HOLD items are kept separate.
 
 ### Latest progress
 
-**2026-12-24 · T169 — Android 13 desktop on real hardware.** Linux **`6.12.97` `#150`** boots Redroid 13 to `sys.boot_completed=1`. Android Settings reports `6.12.97-gf9211ef4472f-dirty #150 Thu Dec 24 16:38:32 CST 2026`. Real SurfaceFlinger-rendered frames reach the inherited 720 × 1600 framebuffer through `screencap | cap2fb`; physical framebuffer readbacks match the published desktop and Gallery PNGs byte-for-byte. An RFB touch injected through the second USB ACM channel reaches `redroid vinput` and opens Gallery.
+**2026-12-25 · T195/T196 — provisional guarded-touch candidate on diagnostic #152.** The current candidate is the static #152 diagnostic boot (`ebcfc0e8…8d37`, 67,108,864 bytes) plus t195 rootfs gzip (`4c267e24…43fa`, 775,787,937 bytes; raw `b5f1e430…9bc6f9`, 3,444,244,480 bytes). On-device logs prove #152 ran: `6.12.97-gf9211ef4472f-dirty #152 SMP PREEMPT Fri Dec 25 01:22:15 CST 2026` with `mmc0: new DDR MMC card at address 0001`. Its actual embedded FDT caps `mmc0` at 52 MHz instead of 200 MHz and removes HS200; added mtk-sd logging is error-only.
 
-> [!IMPORTANT]
-> **Laboratory milestone, not a custom ROM.** This is Redroid 13 ARM64 userspace launched on a real phone with a separately prepared raw userdata rootfs and a deliberately permissive lab boot. It is not a flashable ZIP, a production Android port, or a replacement daily-driver OS. VNC video is still black; Bluetooth HAL still crash-loops. Calls, mobile data, SMS, audio, camera, Wi-Fi and sensors are not claimed to work.
+- **Six consecutive healthy t195 boot observations, with strict scope.** `/dev/input/event0` appeared as character device **13,64, root:input, mode 0660** at every observed t020/t045/t105; reported storage/T188/EXT4/init/recovery/fatal counters were zero in those windows. The **fifth run completed at ~1055 s (17m35s)** with pure-pointer WebView focus and the full AOSP keyboard appearing automatically. Its full logcat confirmed the healthy guard marker, `redroid vinput`, already-seeded keyboard, Bluetooth ON, zero listed fatal signals, VNC normalization 217 times and zero RfbServer EGLImage errors. The sixth was only a short healthy check: ~132 s at the 06:55:13 snapshot. The **frozen t196 v4 package cutoff is 06:39:02**, when the fifth was still in progress at ≥287 s; the package predates its completion and the sixth observation. Only the guard's healthy exit ran. Its missing-node chown/move/mknod repair was **never triggered or hardware-verified**, and the healthy sequence is empirical/timing evidence, not causal proof or long-term durability.
+- **Software display and input are real, scoped progress; physical LCD is still black.** The corrected T172 shim normalized Redroid gralloc handles and live VNC pixels reached clients. Across cited full logs, normalization was recorded 107 times (t192 first trial), 213 (t185 second boot) and 217 (t195 fifth), with zero `RfbServer: error creating EGLImage` in those logs. On t185 fresh userdata automatically showed the keyboard without a manual toggle; eleven pointer-key taps visibly entered `example.com`, and submit produced `Webpage not available / net::ERR_INTERNET_DISCONNECTED`. The four new PNGs under `docs/assets/t195/` are software VNC captures only. Native display t182 remains **HOLD** (QEMU/offline review only), requiring rail/DSI measurements; no physical-panel bring-up is claimed.
+- **Storage, Bluetooth, network and RTC boundaries.** Five clean #152 diagnostic cold boots total at least **4922 s (82m02s)** without recorded storage errors; adding the separate t184-rootfs DDR trial's ≥1206 s gives **6128 s (102m08s)** across six DDR boots. Original HS200 still showed intermittent EIO yet sometimes succeeded for ≥1255 s, so DDR is a strong candidate, not proven repair. The Bluetooth CFI workaround was followed by observed **ON** state and zero targeted HAL/CFI abort counts in the cited runs; pairing and audio are not claimed. The original `ipconfigstore` fatal crash was removed in t192/t195, but generated Ethernet configuration is invalid and ignored: **no Internet**. Earlier #151 hardware runs recorded RTC `rtc0`/`mt6397` registration and absence of prior wakealarm errors; #152 has no independent RTC-specific retest, and suspend/wake is unverified.
+- **Not final daily-ready.** t192 had an intermittent uinputd startup race with input failure despite clean storage; t195's added init work is a provisional mitigation. A full rewrite to t192/t185/t183 or original delivery discards different layers and settings; boot-only rollback to original production keeps t195 userdata and vendor/guard changes. No custom ROM, flashable ZIP or final firmware release is published.
 
-**Read the full evidence:** [T169 report](docs/81-t169-android13-redroid-desktop.md) · [loader, bridge and `cap2fb` sources](tools/t169/) · [kernel delta and config provenance](kernel/t169/) · [screenshot checksums](docs/assets/t169/SHA256SUMS)
+**Read the full evidence:** [overnight T195/T196 report and status matrix](docs/82-t195-overnight-daily-candidate.md) · [curated authored sources/reports](tools/overnight/README.md) · [four software-VNC captures and SHA-256 index](docs/assets/t195/SHA256SUMS)
 
-### Capabilities and boundaries
+**Archived T169 milestone (2026-12-24).** Linux `6.12.97` `#150` booted Android 13 Redroid ARM64 to `sys.boot_completed=1`; Android Settings reported `6.12.97-gf9211ef4472f-dirty #150 Thu Dec 24 16:38:32 CST 2026`. Real SurfaceFlinger frames reached the inherited framebuffer through `screencap | cap2fb`; desktop/Gallery fbdev readbacks matched their published PNGs byte-for-byte, and an RFB touch through `redroid vinput` opened Gallery. That report's black VNC and Bluetooth crash-loop statements describe the pre-fix stack and are retained in [the T169 report](docs/81-t169-android13-redroid-desktop.md) and [T169 sources](tools/t169/), not the current overnight status.
 
-| Area | What is verified | What it does **not** mean |
+### Current boundaries at a glance
+
+| Area | Verified in scoped runs | Not established / limitation |
 |---|---|---|
-| **Kernel and Android userspace** | Real Redmi 9A hardware reaches `sys.boot_completed=1` on the `#150` kernel; Settings identifies Android 13 and the exact kernel above. | Long-term stability, a clean upstream kernel, or phone hardware support. The `#150` tree contains inherited lab changes and reports `dirty`. |
-| **Display** | Android renders through ANGLE/Pastel; `cap2fb` converts `screencap` RGBA output to XRGB8888 and writes visible rows to `/dev/fb0`. Desktop and Gallery visible payloads: **4,608,000 bytes each, zero differences** against fbdev readback. | Native DSI/DRM scanout, a fixed vendor VNC video path, or GPU-acceleration validation. The Settings screenshot is kernel evidence, not a claimed byte-exact fb readback frame. |
-| **Input** | A captured `BTN_TOUCH` on `redroid vinput` at the Gallery icon launches `com.android.gallery3d/.app.GalleryActivity`. The phone log records `KEY_ESC` and `KEY_HOME` too. | General remote administration or production security. The RFB/ACM path is an unauthenticated local lab transport. |
-| **Storage and kernel config** | T166 makes MMC writable only when the saved cmdline contains `androidboot.hardware=redroid`; `#147`–`#150` add built-in input, networking and FUSE options needed by the lab userspace. | Safe use with personal data. The gate weakens read-only protection for the marked boot; use a disposable device and image only. |
+| **Kernel/storage** | #152+DDR and t195; long clean diagnostic runs and zero recorded storage faults in observed candidates. | Not a proven repair; non-randomized, light workload vs HS200; no final production promotion. |
+| **Input/keyboard** | Pointer opens WebView, t185 fresh automatic keyboard and example typing; t195 healthy guard logged on trials 1 and 5. | t195 restore branch unexercised; t192 second-boot input failed; not every boot/action is guaranteed. |
+| **Display** | Android compositor → normalized CPU/VNC path → live software frames; t185/t192/t195 captures. | Physical LCD still black, DSI/DRM native bring-up absent, t182 HOLD. No screenshot is from the physical panel. |
+| **Bluetooth/networking** | BT ON with zero targeted HAL/CFI abort counts; ipconfigstore crash removed. | No pairing/audio claims; invalid Ethernet config ignored, no valid IPv4/route/DNS/DHCP/Internet, no account/cloud proof. |
+| **Recovery/RTC** | Hardened T172 RECOVER and init-exit returns; earlier #151 RTC registration. | Production has no native lab watchdog; #152 RTC not separately retested; alarm delivery/suspend/wake unverified. |
 
 ### Milestones at a glance
 
 | Round | Result | Details |
 |---|---|---|
-| **T169 · December 24** | **Real Android desktop, framebuffer display and touch input** on Linux 6.12.97 `#150`. | [Hardware report](docs/81-t169-android13-redroid-desktop.md) · [tools](tools/t169/) |
-| **T160 · December 23** | Real `6.12.97` `#145` phone showed a diagnostic on `simplefb`; native DSI and Android windows were not yet working. | [Historical notes](HISTORY.md) · [T160 evidence](docs/) |
-| **T161 · QEMU** | 32-bit producer and 64-bit consumer shared DMA-BUFs with all 1,152,000 pixels matching. | [Historical notes](HISTORY.md) · [display research](docs/) |
-| **Earlier rounds** | Kernel, FDT, PMIC, storage, init, SELinux, binder and TEE experiments — including negative results that ruled out false leads. | [Full archive notes](HISTORY.md) · [round reports](docs/) |
+| **T195/T196 · December 25** | **Provisional t195 guard + #152 DDR diagnostic; sixth short healthy observation, fifth completed ~1055 s.** | [Overnight report](docs/82-t195-overnight-daily-candidate.md) · [curated sources](tools/overnight/README.md) · [VNC captures](docs/assets/t195/SHA256SUMS) |
+| **T172–T192 · December 24–25** | Software VNC correction, BT HAL ON, RTC registration, fresh keyboard, ipconfigstore crash fix, and the discovered intermittent touch-node race. | [Overnight evidence](docs/82-t195-overnight-daily-candidate.md#the-overnight-sequence-and-what-each-step-ruled-out) |
+| **T169 · December 24** | **Retained milestone: Android 13 desktop, framebuffer display and touch input on #150.** | [T169 report](docs/81-t169-android13-redroid-desktop.md) · [T169 tools](tools/t169/) · [T169 screenshots](docs/assets/t169/SHA256SUMS) |
+| **T160 · December 23 / T161 QEMU** | Earlier diagnostic framebuffer screen; QEMU control sharing DMA-BUFs with all pixels matching. | [Historical notes](HISTORY.md) · [display research](docs/) |
+| **Earlier rounds** | Kernel, FDT, PMIC, storage, init, SELinux, binder and TEE experiments, including negative results. | [Full archive notes](HISTORY.md) · [round reports](docs/) |
 
 <a name="milestones"></a>
 ### Documentation map
 
 | I want to… | Start with… |
 |---|---|
-| See the latest hardware proof | [T169 report and screenshots](docs/81-t169-android13-redroid-desktop.md) |
-| Rebuild or study the lab software | [T169 tools](tools/t169/) · [loader](tools/t169/loader/) · [`cap2fb`](tools/t169/cap2fb/) · [rootfs helpers](tools/t169/rootfs/) · [host RFB scripts](tools/t169/host/) |
-| Review the kernel changes | [T166 gate patch](kernel/t169/t166-mmc-rw-gate.patch) · [actual `#150` MMC diff](kernel/t169/150-mmc-gating-vs-f9211ef.patch) · [configs and provenance](kernel/t169/README.md) |
-| Verify the published evidence | [Screenshot SHA-256 list](docs/assets/t169/SHA256SUMS) · [T169 verification section](docs/81-t169-android13-redroid-desktop.md) |
-| Browse earlier investigations | [Historical bring-up notes](HISTORY.md) · [all reports](docs/) · [patches](patches/) · [scripts](scripts/) · [reference material](refs/) · [build notes](notes/) |
-| Understand risks or contribute | [Hardware safety record](docs/15-flash-safety.md) · [Contributing guide](CONTRIBUTING.md) |
+| Read current overnight status and limits | [T195/T196 report](docs/82-t195-overnight-daily-candidate.md) · [software-VNC captures](docs/assets/t195/SHA256SUMS) |
+| Review the overnight sources | [curated map and editing ledger](tools/overnight/README.md) · [t195 guard](tools/overnight/touch-guard/patched/t195-touch-repair.sh) · [t192 builder](tools/overnight/crash-keyboard/build-candidate.sh) · [t185 keyboard helper](tools/overnight/keyboard-default/patched/t185-ime-default.sh) · [t188 MMC diff](tools/overnight/mmc-diag/artifacts/t188-mmc-diag.patch) |
+| Study T172/T170 software and kernel work | [display shim](tools/overnight/display-runtime/src/vnc_ahb_shim.c) · [hardened init](tools/overnight/init-harden/README.md) · [BT HAL report](tools/overnight/bt-hal/REPORT.md) · [RTC patch](tools/overnight/rtc-kernel/rtc-mt6357-bind.patch) · [rejected-network analysis](tools/overnight/network-analysis.md) |
+| See the retained T169 milestone | [T169 report](docs/81-t169-android13-redroid-desktop.md) · [loader/rootfs/host tools](tools/t169/) · [kernel delta and configs](kernel/t169/README.md) · [screenshot SHA-256 list](docs/assets/t169/SHA256SUMS) |
+| Browse earlier investigations or risks | [Historical notes](HISTORY.md) · [all reports](docs/) · [patches](patches/) · [scripts](scripts/) · [safety record](docs/15-flash-safety.md) · [Contributing](CONTRIBUTING.md) |
 
 ### Reproduce the checks offline
 
-The T169 checks need no phone. Python 3.10+ is enough for the host bridge test; the two native rebuilds also need their documented toolchains. No step in these checks flashes hardware.
+The T169 checks below need no phone and remain available. Curated overnight files are archival text/source: there is no portable overnight build kit, no raw image is published, and no live-hardware instruction is provided here. See [the overnight map](tools/overnight/README.md) for recorded identities, excluded binaries and the limits of the static publication checks.
 
 ```sh
-# Byte-integrity smoke test of the public COM/TCP helper over a POSIX pty
+# T169 host bridge smoke test over a POSIX pty
 python3 tools/t169/host/test_posix_bridge.py
 
-# Repack the freestanding AArch64 loader; requires Clang/LLD and ARM64 UAPI headers
+# T169 loader rebuild; requires Clang/LLD and ARM64 UAPI headers
 bash tools/t169/loader/build.sh
 
-# Build cap2fb and run its six host logic tests; requires the documented NDK toolchain
+# T169 cap2fb native build and host tests; requires the documented NDK
 bash tools/t169/cap2fb/build.sh
 ```
 
-Expected identities and exact toolchain notes are in [tools/t169/README.md](tools/t169/README.md). The legacy host-side Python and shell checks from the earlier bring-up phases remain documented in the [archived notes](HISTORY.md#reproduce-the-checks-offline); those checks do not establish that Android booted.
-
-**A passing offline test proves only what it tests.** This repository keeps the distinction explicit: the desktop, framebuffer readback and touch launch are hardware observations; QEMU checks are controls; older diagnostic screens are history rather than evidence of Android.
+Expected T169 identities and toolchains are in [tools/t169/README.md](tools/t169/README.md). A passing mock/offline check proves only what it covers; it is not an Android boot, a physical-panel result or a validated candidate for a personal device. Keep `out/`, raw logs, images, credentials and personal data out of Git. Read [Contributing](CONTRIBUTING.md) before opening a pull request.
 
 ### Repository layout
 
-`docs/` round reports & evidence · `tools/t169/` latest lab sources · `kernel/t169/` reviewable kernel material · `patches/`, `scripts/`, `refs/`, `notes/` earlier experiments · `HISTORY.md` archived long-form homepage · `CONTRIBUTING.md` contribution rules
-
-Keep `out/`, raw logs, images, credentials and personal data out of Git. See [Contributing](CONTRIBUTING.md) before opening a pull request.
+`docs/` round reports; `docs/82-…md` current overnight synthesis · `tools/overnight/` curated overnight text/source/report archive · `docs/assets/t195/` software-VNC proofs · `tools/t169/`, `kernel/t169/` retained T169 milestone · `patches/`, `scripts/`, `refs/`, `notes/`, `HISTORY.md` earlier experiments · `CONTRIBUTING.md` rules.
 
 ---
 
 ## 中文
 
-**dandelion-6.12** 是一个面向 Redmi 9A（`dandelion`，MediaTek MT6762G/MT6765，ARM64）的 Linux 6.12 实机 bring-up 项目。它完整保留了从早期内核、init、显示、存储与 TEE 实验一路走来的证据，也记录了最新里程碑：**真机启动 Android 13 Redroid ARM64 实验用户空间，并在实体屏上呈现可用桌面**。
-
-这里既是一份研究记录，也是一个已经跑通的实验原型。实机观察、QEMU 对照、历史笔记和尚未验证的能力始终分开表述。
+**dandelion-6.12** 是 Redmi 9A（`dandelion`，MediaTek MT6762G/MT6765，ARM64）上 Linux 6.12 的实机 bring-up 证据记录。它保留了早期内核、init、显示、存储、TEE 工作与 T169 Android 13 Redroid 实验桌面里程碑，并新增隔夜关于储存稳定化、致命崩溃、自动键盘和软件 VNC 的结果。实机观察、QEMU 对照、离线构建、已过时的原始报告与仍未解决的 HOLD 项目始终分开表述。
 
 ### 最新进展
 
-**2026-12-24 · T169 — 真机首次进入 Android 13 桌面。** Linux **`6.12.97` `#150`** 在 Redmi 9A 上把 Redroid 13 启动至 `sys.boot_completed=1`。Android 设置页显示 `6.12.97-gf9211ef4472f-dirty #150 Thu Dec 24 16:38:32 CST 2026`。SurfaceFlinger 实际渲染的 720 × 1600 画面经 `screencap | cap2fb` 写入继承的简单帧缓冲；手机 `/dev/fb0` 的回读与已发布桌面、Gallery PNG 的可见字节完全一致。通过第二路 USB ACM 注入的 RFB 触摸到达 `redroid vinput`，并成功打开 Gallery。
+**2026-12-25 · T195/T196 — #152 诊断内核上的临时触摸守卫候选。** 当前候选为静态 `#152` 诊断 boot（`ebcfc0e8…8d37`，67,108,864 字节）配 t195 rootfs。**准确身份：raw 3,444,244,480 字节，SHA-256 `b5f1e430…9bc6f9`；gzip SHA-256 `4c267e24…43fa`，775,787,937 字节。** 设备日志实报 `6.12.97-gf9211ef4472f-dirty #152 SMP PREEMPT Fri Dec 25 01:22:15 CST 2026` 与 `mmc0: new DDR MMC card at address 0001`。实际内嵌 FDT 把 `mmc0` 上限由 200 MHz 降至 52 MHz 并去掉 HS200；新增 mtk-sd 日志仅用于错误路径。
 
-> [!IMPORTANT]
-> **这是实验里程碑，不是定制 ROM。** 当前形态是在真机上运行 Redroid 13 ARM64 用户空间，依赖另行准备的原始 userdata rootfs 和有意放宽限制的实验启动。它不是可刷入 ZIP、不是生产级 Android 端口，也不应作为日常主力系统。VNC 视频仍为黑帧，蓝牙 HAL 仍会循环崩溃；没有声称通话、移动数据、短信、音频、相机、Wi‑Fi 或传感器可用。
+- **连续六次观察到健康 t195 节点，范围严格。** 每次所查 t020/t045/t105 都把 `/dev/input/event0` 识别为字符设备 **13,64、root:input、0660**；这些观察窗内串口储存/T188/EXT4/init/recovery/致命信号计数为零。**第五轮约 1055 秒（17 分 35 秒）完成**，真实指针打开 WebView 并聚焦，自动显示完整 AOSP 键盘；完整 logcat 确认健康守卫标记、`redroid vinput`、键盘已 seed、蓝牙 ON、所列致命信号为零、VncShim 规范化 217 次、RfbServer EGLImage 错误 0。第六轮只到 06:55:13 的约 132 秒健康快照，不是第二次长耐久。**冻结的 t196 v4 包截点 06:39:02**，当时第五轮仍在进行、仅确认到至少 287 秒；包早于其收尾和第六次观察。硬件只执行守卫的“已健康即退出”分支；缺失节点时 chown/move/mknod 修复**从未触发或实机验证**。连续健康只是经验/时序证据，不是因果或长期耐久证明。
+- **软件显示与输入确有进展，但实体 LCD 仍黑。** 修正后的 T172 shim 规范化 Redroid gralloc 句柄，VNC 客户端实际收到画面；所引完整日志中规范化次数为 t192 首轮 107、t185 第二轮 213、t195 第五轮 217，且相应日志 `RfbServer: error creating EGLImage` 为 0。t185 的全新 userdata 无需手动开关即自动出现键盘，11 次纯指针按键可见输入 `example.com`，提交后显示 `Webpage not available / net::ERR_INTERNET_DISCONNECTED`。`docs/assets/t195/` 新增四张均为**软件 VNC 读回**；原生显示 t182 仍 **HOLD**（仅 QEMU/离线评审），尚缺电源轨/DSI 等测量，不声称原生实体屏已工作。
+- **储存、蓝牙、网络与 RTC 的边界。** 五次 #152 诊断 DDR 冷启动至少 **4922 秒（82 分 02 秒）**无记录储存故障；加独立 t184-rootfs DDR 试验至少 1206 秒，合计六次 DDR **6128 秒（102 分 08 秒）**。原始 HS200 仍偶发 EIO，也有运行至少 1255 秒的情形，因此 DDR 是强候选而非已证修复。蓝牙 CFI 修正后，所列运行观察到 **ON** 且目标 HAL/CFI abort 计数为零；不声称配对、音频等全部可用。t192/t195 移除了旧 `ipconfigstore` 致命崩溃，但生成的 Ethernet 配置无效并被 Android 忽略：**没有 Internet**。较早 #151 实机 r3/r4 记录 RTC 注册为 `rtc0`/`mt6397`、先前 wakealarm 错误未见；#152 未单独专项重验 RTC，也不证明闹钟送达或休眠唤醒。
+- **不是最终日更系统。** t192 曾出现储存干净但输入失败的间歇 uinputd 启动竞态；t195 的额外初始化只是临时缓解假设。整盘回退到 t192/t185/t183 或原始交付会丢失不同改动并清除设置；只回退原始生产 boot 则保留 t195 userdata、守卫及 vendor 改动。当前没有定制 ROM、可刷 ZIP 或最终固件发布。
 
-**完整证据：** [T169 实机报告](docs/81-t169-android13-redroid-desktop.md) · [加载器、桥接与 `cap2fb` 源码](tools/t169/) · [内核增量与配置来源](kernel/t169/) · [截图校验值](docs/assets/t169/SHA256SUMS)
+**完整报告：** [隔夜 T195/T196 技术与状态矩阵](docs/82-t195-overnight-daily-candidate.md) · [策展源码/报告说明](tools/overnight/README.md) · [四张软件 VNC 截图及校验值](docs/assets/t195/SHA256SUMS)
 
-### 能力与边界
+**保留的 T169 历史里程碑（2026-12-24）。** Linux `6.12.97` `#150` 让真实 Redmi 9A 上的 Android 13 Redroid ARM64 达到 `sys.boot_completed=1`，设置页显示 `6.12.97-gf9211ef4472f-dirty #150 Thu Dec 24 16:38:32 CST 2026`。SurfaceFlinger 的实际帧曾通过 `screencap | cap2fb` 写入继承帧缓冲，桌面与 Gallery 的 fbdev 回读和已发布 PNG 的可见字节一致；RFB 触摸经 `redroid vinput` 打开了 Gallery。该报告里的“VNC 黑屏、蓝牙循环崩溃”仅描述修正前的旧栈，全文与证据保留在 [T169 报告](docs/81-t169-android13-redroid-desktop.md) 及 [T169 工具](tools/t169/) 中，不再代表当前隔夜候选状态。
 
-| 方面 | 已验证事实 | 不代表什么 |
+### 当前能力边界速览
+
+| 方面 | 所列试验中已验证 | 未证明 / 限制 |
 |---|---|---|
-| **内核与 Android 用户空间** | 真实 Redmi 9A 在 `#150` 内核上达到 `sys.boot_completed=1`；设置页显示 Android 13 及上述准确内核版本。 | 长期稳定性、上游洁净内核或手机硬件功能。`#150` 树包含继承的实验改动，版本带 `dirty`。 |
-| **显示** | Android 经 ANGLE/Pastel 渲染；`cap2fb` 把 `screencap` 的 RGBA 输出转为 XRGB8888，并仅写 `/dev/fb0` 每行可见字节。桌面与 Gallery 各自 **4,608,000 个可见字节，回读差异为 0**。 | 原生 DSI/DRM 扫描、已修复厂商 VNC 视频或 GPU 加速验收。Settings 内核截图用于版本证据，不宣称它是与 fb 回读逐字节一致的帧。 |
-| **输入** | 内核捕获到 `redroid vinput` 上 Gallery 图标处 `(220,1165)` 的 `BTN_TOUCH`，Android 随后启动 `com.android.gallery3d/.app.GalleryActivity`；日志还记录到 `KEY_ESC`、`KEY_HOME`。 | 通用远程管理或生产安全性。RFB/ACM 是仅限受信任本地的无认证实验通道。 |
-| **存储与内核配置** | T166 仅在已保存 cmdline 含 `androidboot.hardware=redroid` 时放行 MMC 写；`#147`–`#150` 逐步补齐实验用户空间所需的内置输入、网络与 FUSE 选项。 | 对个人数据安全。该放行会削弱标记启动下的只读保护；只能使用一次性设备和镜像。 |
+| **内核与储存** | #152+DDR 配 t195；诊断期间多次长清洁运行，候选所查窗口无记录储存故障。 | 非已证修复；非随机、负载较轻且 HS200 也可成功；未晋升最终生产固件。 |
+| **输入与键盘** | 指针可开 WebView；t185 全新数据自动出现键盘并输入示例；t195 第1/5轮实跑健康守卫。 | 恢复分支未执行；t192 第二启动输入失败；不保证所有启动/动作。 |
+| **显示** | 合成器→修正后的 CPU/VNC 软件路径→实时画面；t185/t192/t195 截图。 | 实体 LCD 仍黑，原生 DSI/DRM 未做，t182 HOLD；截图均非实体屏拍摄。 |
+| **蓝牙与网络** | BT ON，目标 HAL/CFI abort 计数为零；移除 ipconfigstore 致命空指针崩溃。 | 不声称配对/音频；无效 Ethernet 配置被忽略，无有效 IPv4/路由/DNS/DHCP/Internet。 |
+| **恢复与 RTC** | T172 强化 init 的 RECOVER/init-exit 回退记录；较早 #151 RTC 注册。 | 生产无原生 lab watchdog；#152 RTC 未单独重验；闹钟送达/休眠唤醒未验证。 |
 
 ### 里程碑速览
 
 | 轮次 | 结果 | 入口 |
 |---|---|---|
-| **T169 · 12 月 24 日** | Linux 6.12.97 `#150` 真机上的 **Android 桌面、帧缓冲显示与触控输入**。 | [实机报告](docs/81-t169-android13-redroid-desktop.md) · [源码工具](tools/t169/) |
-| **T160 · 12 月 23 日** | `6.12.97` `#145` 在 `simplefb` 上显示诊断页；原生 DSI 与 Android 窗口尚未工作。 | [历史存档](HISTORY.md) · [阶段报告](docs/) |
-| **T161 · QEMU** | 32 位生产端与 64 位消费端共享 DMA-BUF，1,152,000 个最终像素全部一致。 | [历史存档](HISTORY.md) · [显示研究](docs/) |
-| **更早阶段** | 内核、FDT、PMIC、存储、init、SELinux、binder、TEE 的探索，也保留了排除错误方向的反例。 | [完整历史笔记](HISTORY.md) · [逐轮报告](docs/) |
+| **T195/T196 · 12 月 25 日** | **t195 守卫 + #152 DDR 诊断的临时候选；第五轮完成约 1055 秒，第六次只作短时健康观察。** | [综合报告](docs/82-t195-overnight-daily-candidate.md) · [策展源码](tools/overnight/README.md) · [VNC 截图](docs/assets/t195/SHA256SUMS) |
+| **T172–T192 · 12 月 24–25 日** | 软件 VNC 修正、BT HAL ON、RTC 注册、自动键盘、ipconfigstore 崩溃修复及间歇触摸节点竞态。 | [隔夜证据与排除的假设](docs/82-t195-overnight-daily-candidate.md#the-overnight-sequence-and-what-each-step-ruled-out) |
+| **T169 · 12 月 24 日** | **保留里程碑：`#150` 上的 Android 13 桌面、帧缓冲显示和触控输入。** | [T169 报告](docs/81-t169-android13-redroid-desktop.md) · [T169 工具](tools/t169/) · [T169 截图校验](docs/assets/t169/SHA256SUMS) |
+| **T160/T161 及更早** | 早期诊断帧与 QEMU DMA-BUF 对照；内核、FDT、PMIC、储存、init、SELinux、binder、TEE 探索及反例。 | [历史存档](HISTORY.md) · [逐轮报告](docs/) |
 
 ### 文档导航
 
 | 想了解什么 | 从这里开始 |
 |---|---|
-| 最新实机成果 | [T169 报告与截图证据](docs/81-t169-android13-redroid-desktop.md) |
-| 重建或研究实验软件 | [T169 工具说明](tools/t169/) · [加载器](tools/t169/loader/) · [`cap2fb`](tools/t169/cap2fb/) · [rootfs 辅助文件](tools/t169/rootfs/) · [主机 RFB 脚本](tools/t169/host/) |
-| 审阅内核改动 | [T166 条件放行补丁](kernel/t169/t166-mmc-rw-gate.patch) · [`#150` 实际 MMC 增量](kernel/t169/150-mmc-gating-vs-f9211ef.patch) · [配置与来源说明](kernel/t169/README.md) |
-| 核验公开证据 | [三张 PNG 的 SHA-256](docs/assets/t169/SHA256SUMS) · [T169 验证章节](docs/81-t169-android13-redroid-desktop.md) |
-| 浏览早期研究 | [历史 bring-up 笔记](HISTORY.md) · [全部报告](docs/) · [补丁](patches/) · [脚本](scripts/) · [参考资料](refs/) · [构建笔记](notes/) |
-| 了解风险或参与贡献 | [实机安全记录](docs/15-flash-safety.md) · [贡献指南](CONTRIBUTING.md) |
+| 当前隔夜状态与限制 | [T195/T196 报告](docs/82-t195-overnight-daily-candidate.md) · [软件 VNC 截图](docs/assets/t195/SHA256SUMS) |
+| 审阅隔夜源码 | [策展说明及脱敏记录](tools/overnight/README.md) · [t195 守卫](tools/overnight/touch-guard/patched/t195-touch-repair.sh) · [t192 builder](tools/overnight/crash-keyboard/build-candidate.sh) · [t185 键盘脚本](tools/overnight/keyboard-default/patched/t185-ime-default.sh) · [t188 MMC diff](tools/overnight/mmc-diag/artifacts/t188-mmc-diag.patch) |
+| 研究 T172/T170 软件与内核 | [显示 shim](tools/overnight/display-runtime/src/vnc_ahb_shim.c) · [强化 init](tools/overnight/init-harden/README.md) · [BT HAL 报告](tools/overnight/bt-hal/REPORT.md) · [RTC 补丁](tools/overnight/rtc-kernel/rtc-mt6357-bind.patch) · [被拒网络原型分析](tools/overnight/network-analysis.md) |
+| 历史 T169 里程碑 | [T169 报告](docs/81-t169-android13-redroid-desktop.md) · [加载器/rootfs/主机工具](tools/t169/) · [内核增量与配置](kernel/t169/README.md) · [PNG SHA-256](docs/assets/t169/SHA256SUMS) |
+| 早期研究或安全规则 | [历史笔记](HISTORY.md) · [报告总览](docs/) · [补丁](patches/) · [脚本](scripts/) · [实机安全记录](docs/15-flash-safety.md) · [贡献指南](CONTRIBUTING.md) |
 
 ### 离线复现
 
-T169 的检查不需要连接手机。主机桥接测试只需要 Python 3.10+；两个原生重编译还需要各自说明中的工具链。以下命令都不会刷写设备。
+以下 T169 离线检查仍然有效，不需要手机。隔夜内容只是小型文本/源码归档，不提供便携重建套件，不发布 raw 镜像；记录身份、未发布的二进制和本次静态发布检查的限度见[隔夜策展说明](tools/overnight/README.md)。命令与预期 T169 身份见 [tools/t169/README.md](tools/t169/README.md)。离线/mock 检查通过只证明其覆盖性质，不等于 Android 已启动、实体屏已亮或某候选适合个人设备。`out/`、原始日志、镜像、凭据及个人数据不要提交；参与前读[贡献指南](CONTRIBUTING.md)。
 
 ```sh
-# 用 POSIX pty 验证公开的 COM/TCP 桥接助手逐字节转发
 python3 tools/t169/host/test_posix_bridge.py
-
-# 重编独立运行的 AArch64 加载器；需要 Clang/LLD 与 ARM64 UAPI 头文件
 bash tools/t169/loader/build.sh
-
-# 编译 cap2fb 并运行六组主机逻辑测试；需要说明中指定的 NDK 工具链
 bash tools/t169/cap2fb/build.sh
 ```
 
-产物哈希与工具链细节见 [tools/t169/README.md](tools/t169/README.md)。早期阶段的主机 Python/Shell 检查保留在[历史存档](HISTORY.md#离线复现)，这些检查本身不能证明 Android 已启动。
-
-**离线测试通过只证明它覆盖的性质。** 本项目明确区分：桌面、物理帧缓冲回读和触摸启动属于实机观察；QEMU 属于对照；更早的诊断画面是历史记录，不等同于 Android 已进入桌面。
-
 ### 工程结构
 
-`docs/` 逐轮报告与证据 · `tools/t169/` 最新实验源码 · `kernel/t169/` 可审阅内核材料 · `patches/`、`scripts/`、`refs/`、`notes/` 早期实验 · `HISTORY.md` 旧版长首页存档与完整历史笔记 · `CONTRIBUTING.md` 贡献规则
-
-`out/`、原始日志、镜像、凭据和个人数据不要提交到 Git。提交 PR 前请阅读[贡献指南](CONTRIBUTING.md)。
+`docs/` 逐轮报告，`docs/82-…md` 当前隔夜综合与限制 · `tools/overnight/` 策展源码、报告及脱敏记录 · `docs/assets/t195/` 软件 VNC 截图证明 · `tools/t169/`、`kernel/t169/` 保留的 T169 里程碑 · `patches/`、`scripts/`、`refs/`、`notes/`、`HISTORY.md` 早期实验 · `CONTRIBUTING.md` 贡献规则。

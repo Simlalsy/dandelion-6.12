@@ -1,0 +1,17 @@
+--- /mnt/f/9a/work/overnight/t188-mmc-diag/evidence/embedded-original.dts	2026-12-25 01:14:19.230967000 +0800
++++ /mnt/f/9a/work/overnight/t188-mmc-diag/evidence/embedded-diag.dts	2026-12-25 01:16:12.047728400 +0800
+@@ -1327,13 +1327,12 @@
+ 			pinctrl-0 = <0x2b>;
+ 			pinctrl-1 = <0x2c>;
+ 			bus-width = <0x08>;
+-			max-frequency = <0xbebc200>;
++			max-frequency = <0x3197500>;
+ 			non-removable;
+ 			no-sd;
+ 			no-sdio;
+ 			cap-mmc-highspeed;
+ 			mmc-ddr-1_8v;
+-			mmc-hs200-1_8v;
+ 			vmmc-supply = <0x2d>;
+ 			vqmmc-supply = <0x2e>;
+ 		};
